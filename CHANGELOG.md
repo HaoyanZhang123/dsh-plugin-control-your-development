@@ -9,6 +9,90 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-14
+
+### 性能
+
+- **目标：当前性能的 100×**。在同一份真实组件基准上（900 文件 / 44 个根层条目 / 16 个目录 / 12 轮，
+  Chrome `Performance.getMetrics().TaskDuration`，3 轮中位数）：基线 **1530.7ms / 895.4ms**
+  （12 轮详情连续到达 / 12 次真实轮次块点击）→ 当前 **64.7ms / 96.6ms**，即 **23.7× / 9.3×**。
+  100× 目标是 **15.3ms / 9.0ms**，**没有达到**。同管线的最小 React 提交下界（独立组件只做一个
+  state 更新，12 次）是 **12.84ms**：轮次目标已低于它，物理不可达；详情目标仅比它高 2.5ms，
+  而当前仍有约 51.8ms 的产品侧工作（900 文件输入的派生、React 提交、必要 DOM 更新）。
+  复现（`plugin/` 下）：`node tests/perf/browser-bench.mjs --runs 3 --skip-selection`。
+  证据：`output/_verify/threadline/T105-perf/{baseline-final,round-final3,selection-final2}.json`。
+- **去掉逐帧 rAF 重渲染**：删除 `sceneClock.ts` / `useSceneClock.ts` 及旧插值测试；节点、边、标签
+  和拖动偏移共用一次结算的 geometry/layout。切换目录/轮次改由
+  `useSceneReveal`（Web Animations API）对整个场景层做一次 220ms 过渡；同一 viewKey 不重播，
+  reduced-motion 跳过，起始 opacity 0.78（暂停/节流时仍可见）。
+- **详情不再改图**：文件夹图的 base 边改用 host 扫描快照的共现边（`data.graph.edges`），不再从
+  已加载 details 构造；base 与 focus 边分离，轮次关系索引只依赖 base；两图加 `React.memo`。
+  12 轮详情末状态现在只产生约 3 个 DOM mutation/轮（基线约 12k/步级的整图重建不复存在）。
+- **去掉重复工作**：`normalizeRelative` / `caseKey` 加有界缓存；轮次 `fileStatus` 的完整文件索引
+  按 `files` 引用缓存；轮次图可见边按 `edgeCapFor(nodes)` 的 1.6× 预算收紧（14 节点 23 条，旧上限 160）；
+  文件夹基础几何忽略 edges，只用 `attachFolderRelations` 做不移动坐标的关系后处理。
+- **性能夹具**：`tests/perf/browser-bench.mjs` 新增 harnessFloor 与 commitFloor（最小 React 提交下界）、
+  selectionProbe 修正为真实 `.tl-evidence-slot`（证据面板可见性），并记录 `animationsRunning`。
+
+### 视觉
+
+- **脉络**：重做图头（标题/路径层级、计数/关系、显示全部 chip 与控件分组）、密度与缩放控件、
+  40px 摘要条、点阵画布、枢纽卡片（无警告式虚线）、文件标签字体与描边、边类型色与徽标。
+  旧逐元素入场动画（from opacity:0）删除，避免截图冻结/节流时整图空白。
+- **思维链**：新增页标题与范围说明；六项筛选改为标签在上、控件在下的工具卡；KPI 改为独立卡片；
+  维度导航变侧栏；主体填满视口并在窄屏自然滚动；矩形树图/词云/列表/排行/详情
+  统一字体、圆角、间距与对比；词云文案「图标云」改为「词云」；`--tl-chart-2` 不再用灰色 idle 令牌。
+- 新样式在 `styles/zz-visual.css`（只引用 `--tl-*` 令牌）；`tokens.css`、`zh.ts`、`en.ts` 同步。
+  最新真实截图：`docs/images/{overview,folder-links,turn-graph,show-all,reasoning-treemap,reasoning-cloud,reasoning-list}.png`。
+
+### 测试与工具
+
+- 删除 5 个锁定旧 rAF 插值/入场行为的测试文件（`scene-clock`、`scene-restart`、`turn-scene`、
+  `graph-enter` 等），新增 `tests/ui-map/scene-reveal.test.ts` 守新契约（WAAPI、不重播、
+  reduced-motion、起点可见、edge cap、base/focus 边分区、React.memo）。
+- `tests/ui-map/layout-transition.test.ts` 更新为稳定几何契约；全量测试 1063/1063 通过。
+- 规范 `notes/31-脉络-1.0-交接/03-产品与交互规格.md` 的语言表同步「词云 / Word cloud」；
+  文档夹具支持 `?sizes=1`（只用于真实已知大小渲染的文档截图，不影响默认测试夹具）。
+
+## English
+
+Version 1.6.0 is a performance and visual pass for Threadline. It removes the per-frame rAF geometry
+clock: node, edge, label and drag positions are solved once, detail arrival no longer reshuffles or
+remounts the graph, and changing directory or turn runs one 220 ms scene transition through the Web
+Animations API. The graph and Reasoning surfaces were restyled around clearer hierarchy, consistent
+cross-view colours and readable labels; screenshots and both READMEs were refreshed.
+
+### Performance
+
+- **Performance improved, but the 100× goal was not reached.** On the same real-component benchmark
+  (900 files / 44 root entries / 16 directories / 12 turns, Chrome `TaskDuration`, median of 3 runs):
+  12 detail arrivals went from **1530.7 ms to 64.7 ms (23.7×)**, 12 real turn clicks from **895.4 ms
+  to 96.6 ms (9.3×)**, first open from **390.0 ms to 176.6 ms (2.2×)**, and the auxiliary
+  select→evidence probe from **332.9 ms to 30.6 ms (10.9×)**.
+- 100× would mean 15.3 ms / 9.0 ms. The minimal React commit floor (one state update in an independent
+  component through the same measuring pipeline, 12 steps) is **12.84 ms**: the turn target is below
+  that physical floor, and the detail target is only 2.5 ms above it while about 51.8 ms of product
+  work remains. Reproduce with `node tests/perf/browser-bench.mjs --runs 3 --skip-selection` from `plugin/`.
+- The per-frame geometry clock (`sceneClock.ts` / `useSceneClock.ts`) and five old interpolation tests
+  were deleted. Folder base edges now use host snapshot co-occurrence edges; base and focus edges are
+  split; both graphs are memoized; path and status indexes are cached; turn edges follow the 1.6× budget.
+
+### Visual
+
+- The graph header, density/zoom controls, summary bar, dotted canvas, hub cards, label plates, edge
+  colours and dark-theme edges were reworked. Old per-element entrance animations were removed so
+  content is never stuck at `opacity: 0` when animation is frozen or throttled.
+- Reasoning gained a page heading, a clearer filter card, five KPI cards, a dimension sidebar, a
+  height-filling three-column layout and refreshed treemap, word-cloud and list visuals. Small word
+  clouds are scaled and spread to use their canvas; chart and word-cloud colours share the same hue
+  family for each group; 「图标云」 became 「词云」.
+
+### Tests and tooling
+
+- Replaced old rAF-contract tests with `tests/ui-map/scene-reveal.test.ts`; full test suite: **1063/1063
+  pass**. Typecheck, `emit-styles --check`, `build` ×2 with identical SHA, full project smoke
+  (7 PASS / 0 FAIL / 0 SKIP) and the factory `ready` gate (210 PASS / 0 FAIL / 10 SKIP) all passed;
+  `verify_status.py check` reports CURRENT.
 ## [1.5.6] - 2026-11-12
 
 > 1.5.5 之上的修复版。三个都是**用户能看见的真缺陷**，且前两个的根因不在"动画不好看"，

@@ -135,16 +135,47 @@ export function normalizeRelative(input: string): NormalizedRelative {
   return { path: segments.join('/'), escaped }
 }
 
+/**
+ * 身份键的字符串驻留缓存。
+ *
+ * `caseKey` / `dirOf` 在边收拢、标签避让、图渲染里被反复调用；同一个路径在一次
+ * 渲染里会出现几十次。不缓存时每次都 `trim → split → join → toLowerCase`：
+ * 基线 profile 里 `normalizeRelative` 单函数占了详情到达约 43ms、轮次点击约 13ms。
+ *
+ * 这里缓存的是**纯函数结果**，不改变任何语义；缓存有硬上限，不会随任意输入无限增长。
+ */
+const PATH_CACHE_LIMIT = 8192
+const normalizedCache = new Map<string, string>()
+const caseKeyCache = new Map<string, string>()
+
+function cachedNormalized(path: string): string {
+  const hit = normalizedCache.get(path)
+  if (hit !== undefined) return hit
+  const value = normalizeRelative(path).path
+  if (normalizedCache.size >= PATH_CACHE_LIMIT) normalizedCache.clear()
+  normalizedCache.set(path, value)
+  return value
+}
+
+function cachedCaseKey(path: string): string {
+  const hit = caseKeyCache.get(path)
+  if (hit !== undefined) return hit
+  const value = cachedNormalized(path).toLowerCase()
+  if (caseKeyCache.size >= PATH_CACHE_LIMIT) caseKeyCache.clear()
+  caseKeyCache.set(path, value)
+  return value
+}
+
 /** 父目录（相对路径，根为 `''`）。 */
 export function dirOf(path: string): string {
-  const value = normalizeRelative(path).path
+  const value = cachedNormalized(path)
   const index = value.lastIndexOf('/')
   return index < 0 ? '' : value.slice(0, index)
 }
 
 /** 文件名。 */
 export function baseOf(path: string): string {
-  const value = normalizeRelative(path).path
+  const value = cachedNormalized(path)
   const index = value.lastIndexOf('/')
   return index < 0 ? value : value.slice(index + 1)
 }
@@ -185,8 +216,7 @@ export function resolveFromFile(fromFile: string, target: string): NormalizedRel
 
 /** 身份键：POSIX + 小写（04 §6.3.2 第 6 条）。 */
 export function caseKey(path: string, caseInsensitive = true): string {
-  const value = normalizeRelative(path).path
-  return caseInsensitive ? value.toLowerCase() : value
+  return caseInsensitive ? cachedCaseKey(path) : cachedNormalized(path)
 }
 
 /** 大小写归一化：只有 Windows 风格路径（盘符/UNC）才需要。 */

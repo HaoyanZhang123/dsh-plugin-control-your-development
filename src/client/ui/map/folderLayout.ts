@@ -645,6 +645,104 @@ export function layoutFolder(
 /**
  * **第一段：几何**（力导向 + 归一化铺�?+ 拖钉 + 枢纽聚合边）�? *
  * 不依�?selectedKey/hoveredKey/hiddenKeys（只影响"强制可见"的��点与标签）�? * 因此组件可以只按数据/画布/上限 memo 它，hover 不重算��? */
+/**
+ * 用已落位的坐标派生枢纽关系（hasLinks / hubEdges / hubPairs）。
+ *
+ * 几何与关系拆开的关键：`layoutFolderGeometry` 结束后坐标已经确定；详情到达只改变
+ * 关系数据时，只需要重新过一遍 O(E) 的聚合（本函数），不需要重跑力导向。
+ */
+function hubRelationsOf(
+  hubs: readonly FolderLayoutHub[],
+  nodes: readonly FolderLayoutNode[],
+  linksByHub: ReadonlyMap<string, readonly HubLink[]>,
+  hubPairs: readonly HubPair[],
+): { hubs: FolderLayoutHub[]; hubEdges: FolderLayoutHubEdge[]; hubPairs: FolderLayoutHubPair[] } {
+  const linkedHubs: FolderLayoutHub[] = hubs.map((hub) => {
+    const links = linksByHub.get(caseKeyOf(hub.path)) ?? []
+    return { ...hub, hasLinks: links.length > 0, linkCount: links.length }
+  })
+  const nodeByKey = new Map<string, FolderLayoutNode>()
+  for (const node of nodes) nodeByKey.set(caseKeyOf(node.path), node)
+  const hubEdges: FolderLayoutHubEdge[] = []
+  for (const hub of linkedHubs) {
+    const links = linksByHub.get(caseKeyOf(hub.path)) ?? []
+    for (const link of links) {
+      const node = nodeByKey.get(caseKeyOf(link.filePath))
+      if (node === undefined) continue
+      hubEdges.push({
+        hubPath: hub.path,
+        filePath: node.path,
+        weight: link.weight,
+        count: link.count,
+        x1: hub.x,
+        y1: hub.y,
+        x2: node.x,
+        y2: node.y,
+      })
+    }
+  }
+  hubEdges.sort((left, right) => {
+    const byHub = compareNames(left.hubPath, right.hubPath)
+    if (byHub !== 0) return byHub
+    if (left.weight !== right.weight) return right.weight - left.weight
+    return compareNames(left.filePath, right.filePath)
+  })
+  const hubByKey = new Map<string, FolderLayoutHub>()
+  for (const hub of linkedHubs) hubByKey.set(caseKeyOf(hub.path), hub)
+  const layoutHubPairs: FolderLayoutHubPair[] = []
+  for (const pair of hubPairs) {
+    const a = hubByKey.get(caseKeyOf(pair.aPath))
+    const b = hubByKey.get(caseKeyOf(pair.bPath))
+    if (a === undefined || b === undefined || a === b) continue
+    layoutHubPairs.push({
+      key: hubPairKey(pair.aPath, pair.bPath),
+      aPath: a.path,
+      bPath: b.path,
+      weight: pair.weight,
+      count: pair.count,
+      x1: a.x,
+      y1: a.y,
+      x2: b.x,
+      y2: b.y,
+    })
+  }
+  layoutHubPairs.sort((left, right) => {
+    if (left.weight !== right.weight) return right.weight - left.weight
+    return left.key < right.key ? -1 : left.key > right.key ? 1 : 0
+  })
+  return { hubs: linkedHubs, hubEdges, hubPairs: layoutHubPairs }
+}
+
+/**
+ * 坐标不动、只重算枢纽关系（详情到达 / 引用解析等只变了边的场景）。
+ */
+export function attachFolderRelations(
+  geometry: FolderGeometry,
+  options: { currentPath?: string; allEdges?: readonly GraphEdge[]; hubPairPartners?: number } = {},
+): FolderGeometry {
+  if (options.allEdges === undefined) return geometry
+  const currentPath = options.currentPath ?? ''
+  const hubPaths = geometry.hubs.map((hub) => hub.path)
+  const hubLinkIndex = buildCrossBoundaryIndex(options.allEdges)
+  const hubLinkResult = computeHubLinks(hubLinkIndex, {
+    currentPath,
+    filePaths: geometry.nodes.map((node) => node.path),
+    hubPaths,
+  })
+  const hubPairs = computeHubPairs(options.allEdges, {
+    currentPath,
+    hubPaths,
+    maxPartnersPerHub: options.hubPairPartners ?? GRAPH_HUB_PAIR_PARTNERS.all,
+  })
+  const relation = hubRelationsOf(geometry.hubs, geometry.nodes, hubLinkResult.links, hubPairs)
+  return {
+    ...geometry,
+    hubs: relation.hubs,
+    hubEdges: relation.hubEdges,
+    hubPairs: relation.hubPairs,
+  }
+}
+
 export function layoutFolderGeometry(
   entries: readonly MapEntry[],
   files: readonly FileNode[],

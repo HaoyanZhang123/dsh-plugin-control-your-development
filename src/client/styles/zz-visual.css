@@ -1,0 +1,941 @@
+/*
+ * zz-visual.css —— 2026-12 视觉整理（Graph / Reasoning）。
+ *
+ * 覆盖旧 map.css / reasoning.css 的视觉规则，建立新的层级：
+ * 清晰标题 → 次控件 → 主画布；低饱和分类色 + 中性表面 + 克制的强调色。
+ *
+ * 颜色全部来自 --tl-* / --dsw-* 令牌；字体与圆角只走令牌，不写颜色字面量。
+ * 文件名以 zz- 开头，保证在 tokens/base/各区域样式之后加载。
+ */
+
+/* ==================================================================
+ * 二、脉络：图头 / 控件 / 画布 / 节点 / 标签 / 边
+ * ================================================================== */
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph {
+  border-color: var(--tl-border-weak);
+  border-radius: var(--tl-radius-lg);
+  box-shadow: var(--tl-shadow-panel);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-head {
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px 10px;
+  min-block-size: 72px;
+  align-content: flex-start;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-titleblock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 230px;
+  min-inline-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-inline-size: 0;
+  font-size: var(--tl-fs-body);
+  font-weight: 600;
+  line-height: var(--tl-lh-tight);
+  white-space: normal;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-kicker {
+  flex: 0 0 auto;
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-subtitle {
+  margin-inline-start: 0;
+  overflow: hidden;
+  max-inline-size: 100%;
+  color: var(--tl-fg);
+  font-size: var(--tl-fs-subtitle);
+  font-weight: 650;
+  line-height: var(--tl-lh-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  min-inline-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-counts {
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+  white-space: nowrap;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-relations {
+  padding: 1px 8px;
+  border: 1px solid var(--tl-border-weak);
+  border-radius: var(--tl-radius-pill);
+  background: color-mix(in srgb, var(--tl-accent) 7%, var(--tl-surface-sunken));
+  color: var(--tl-fg);
+  font-size: var(--tl-fs-meta-sm);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-note,
+:is(.threadline-app, .threadline-impact-root) .tl-graph-showall {
+  block-size: 24px;
+  padding: 0 9px;
+  border-color: color-mix(in srgb, var(--tl-accent) 42%, var(--tl-border));
+  border-radius: var(--tl-radius-pill);
+  background: color-mix(in srgb, var(--tl-accent) 8%, var(--tl-surface));
+  color: var(--tl-fg);
+  font-size: var(--tl-fs-meta-sm);
+  font-weight: 600;
+  line-height: 22px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-showall[data-expanded='true'] {
+  border-width: 1px;
+  border-color: var(--tl-accent);
+  background: color-mix(in srgb, var(--tl-accent) 14%, var(--tl-surface));
+  color: var(--tl-fg);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-density {
+  gap: 0;
+  padding: 2px;
+  border: 1px solid var(--tl-border-weak);
+  border-radius: var(--tl-radius-pill);
+  background: var(--tl-surface-sunken);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-density-btn {
+  min-inline-size: 34px;
+  block-size: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--tl-radius-pill);
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-density-btn[aria-pressed='true'] {
+  border-color: var(--tl-border);
+  background: var(--tl-surface-raised);
+  color: var(--tl-fg);
+  box-shadow: var(--tl-shadow-1);
+  font-weight: 600;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-legend {
+  margin-inline-start: 0;
+  gap: 8px;
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-legend-dot {
+  inline-size: 7px;
+  block-size: 7px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-zoom {
+  gap: 0;
+  padding: 2px;
+  border: 1px solid var(--tl-border-weak);
+  border-radius: var(--tl-radius-pill);
+  background: var(--tl-surface-sunken);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-zoom-btn {
+  min-inline-size: 26px;
+  block-size: 26px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--tl-radius-pill);
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-zoom-btn:hover:not(:disabled) {
+  border-color: var(--tl-border);
+  background: var(--tl-surface);
+  color: var(--tl-fg);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-summary {
+  block-size: 40px;
+  min-block-size: 40px;
+  max-block-size: 40px;
+  gap: 8px;
+  padding: 0 14px;
+  border-block-end: 1px solid var(--tl-border-weak);
+  background: var(--tl-surface-sunken);
+  font-size: var(--tl-fs-meta-sm);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-summary-title {
+  color: var(--tl-fg);
+  font-size: var(--tl-fs-meta);
+  font-weight: 650;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-chip {
+  block-size: 22px;
+  gap: 5px;
+  padding: 0 9px;
+  border-color: var(--tl-border-weak);
+  background: var(--tl-surface);
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-stage {
+  background-color: var(--tl-surface);
+  background-image:
+    linear-gradient(180deg, color-mix(in srgb, var(--tl-accent) 4%, transparent), transparent 45%),
+    radial-gradient(circle at 1px 1px, var(--tl-border-weak) 1px, transparent 1.5px);
+  background-size: auto, 20px 20px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-scene-frame {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ---- 文件夹枢纽：柔和卡片，不再像警告框 ---- */
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub-card {
+  fill: var(--tl-surface-raised);
+  stroke: var(--tl-border);
+  stroke-width: 1;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub[data-hub-linked='true'] .tl-foldhub-card {
+  fill: var(--tl-surface-raised);
+  stroke: color-mix(in srgb, var(--tl-accent) 48%, var(--tl-border));
+  stroke-width: 1.1;
+  stroke-dasharray: none;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub[data-hub-linked='false'] .tl-foldhub-card {
+  fill: var(--tl-surface-sunken);
+  stroke: var(--tl-border-weak);
+  stroke-dasharray: none;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub:hover .tl-foldhub-card,
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub[data-hovered='true'] .tl-foldhub-card {
+  fill: var(--tl-surface);
+  stroke: var(--tl-accent);
+  stroke-width: 1.6;
+  stroke-dasharray: none;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub[data-selected='true'] .tl-foldhub-card {
+  fill: color-mix(in srgb, var(--tl-accent) 12%, var(--tl-surface));
+  stroke: var(--tl-accent);
+  stroke-width: 1.8;
+  stroke-dasharray: none;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub-icon {
+  fill: color-mix(in srgb, var(--tl-accent) 15%, transparent);
+  stroke: var(--tl-accent);
+  stroke-width: 1.25;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub-label {
+  fill: var(--tl-fg);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub[data-hovered='true'] .tl-foldhub-label,
+:is(.threadline-app, .threadline-impact-root) .tl-foldhub[data-selected='true'] .tl-foldhub-label {
+  fill: var(--tl-fg);
+  font-weight: 650;
+}
+
+/* ---- 文件节点 / 标签：统一字体，强调描边可读 ---- */
+
+:is(.threadline-app, .threadline-impact-root) .tl-ofile-label-bg,
+:is(.threadline-app, .threadline-impact-root) .tl-fnode-label-bg {
+  fill: var(--tl-surface);
+  fill-opacity: 0.88;
+  stroke: none;
+  pointer-events: none;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-ofile-label,
+:is(.threadline-app, .threadline-impact-root) .tl-fnode-label {
+  fill: var(--tl-fg-secondary);
+  font-family: var(--tl-font);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  paint-order: stroke;
+  stroke: var(--tl-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-fnode-status {
+  font-family: var(--tl-font);
+  font-size: 10.5px;
+  font-weight: 500;
+  paint-order: stroke;
+  stroke: var(--tl-surface);
+  stroke-width: 2.6px;
+  stroke-linejoin: round;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-ofile[data-hovered='true'] .tl-ofile-label,
+:is(.threadline-app, .threadline-impact-root) .tl-ofile[data-selected='true'] .tl-ofile-label,
+:is(.threadline-app, .threadline-impact-root) .tl-fnode-label[data-selected='true'] {
+  fill: var(--tl-fg);
+  font-weight: 650;
+}
+
+/* 节点描边由渲染层按状态给值（选中/未知大小/族色）；CSS 不再统一覆盖。 */
+:is(.threadline-app, .threadline-impact-root) .tl-ofile:hover .tl-ofile-core,
+:is(.threadline-app, .threadline-impact-root) .tl-fnode:hover .tl-fnode-core {
+  stroke: var(--tl-accent);
+}
+
+/* ---- 边：保留真类型色，但整体更轻；层级的“主角”是节点与文字 ---- */
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-edge {
+  stroke-linecap: round;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-edge[data-layer='structure'] {
+  stroke: var(--tl-fg-caption);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-edge[data-layer='coTurn'] {
+  stroke: color-mix(in srgb, var(--tl-accent) 58%, var(--tl-fg-secondary));
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-edge[data-layer='coSession'] {
+  stroke: var(--tl-fg-tertiary);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-edge[data-layer='reference'] {
+  stroke: var(--tl-link);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-graph-edge[data-layer='sequence'] {
+  stroke: var(--tl-warn);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-hub-edge {
+  stroke: var(--tl-fg-caption);
+  stroke-width: 0.85;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-hub-pair {
+  stroke: var(--tl-fg-tertiary);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-edge-badge {
+  fill: var(--tl-fg-secondary);
+  font-family: var(--tl-mono);
+  font-size: 9px;
+  paint-order: stroke;
+  stroke: var(--tl-surface);
+  stroke-width: 2.4px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/*
+ * 深色主题下背景边的下限更低：挑明确切属性的默认透明度（选中/悬停时是 1，不命中），
+ * 只提亮背景结构，不破坏焦点状态。
+ */
+:is(.threadline-app, .threadline-impact-root):is(body[data-ds-dark-theme] *) .tl-graph-edge[opacity='0.24'] {
+  opacity: 0.34;
+}
+
+:is(.threadline-app, .threadline-impact-root):is(body[data-ds-dark-theme] *) .tl-graph-edge[data-layer='structure'] {
+  stroke: color-mix(in srgb, var(--tl-fg-secondary) 78%, var(--tl-surface));
+}
+
+:is(.threadline-app, .threadline-impact-root):is(body[data-ds-dark-theme] *) .tl-hub-edge[opacity='0.22'] {
+  stroke: var(--tl-fg-tertiary);
+  opacity: 0.34;
+}
+
+:is(.threadline-app, .threadline-impact-root):is(body[data-ds-dark-theme] *) .tl-hub-pair[opacity='0.28'] {
+  opacity: 0.4;
+}
+
+:is(.threadline-app, .threadline-impact-root):is(body[data-ds-dark-theme] *) .tl-graph-turn .tl-graph-edge[opacity='0.28'] {
+  opacity: 0.38;
+}
+
+/* 窄容器下标题区自然换行；不靠固定高度把内容裁掉。 */
+@container threadline (max-width: 799.98px) {
+  :is(.threadline-app, .threadline-impact-root) .tl-graph-head {
+    min-block-size: 0;
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-graph-tools {
+    justify-content: flex-start;
+    inline-size: 100%;
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-graph-legend {
+    order: 3;
+    inline-size: 100%;
+  }
+}
+
+/* ==================================================================
+ * 三、思维链：页面标题 / 工具栏 / KPI / 三栏主体 / 三张图 / 详情
+ * ================================================================== */
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning {
+  gap: 12px;
+  padding: 16px 18px 18px;
+  background:
+    radial-gradient(120% 65% at 12% 0%, color-mix(in srgb, var(--tl-accent) 5%, transparent), transparent 62%),
+    var(--tl-bg);
+  font-size: var(--tl-fs-meta);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-inline-size: 0;
+  padding-block-end: 2px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-heading {
+  margin: 0;
+  color: var(--tl-fg);
+  font-family: var(--tl-font);
+  font-size: var(--tl-fs-title);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: var(--tl-lh-tight);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-head-note {
+  color: var(--tl-fg-tertiary);
+  font-size: var(--tl-fs-meta-sm);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-toolbar {
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--tl-border-weak);
+  border-radius: var(--tl-radius-md);
+  background: var(--tl-surface);
+  box-shadow: var(--tl-shadow-1);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-filters {
+  align-items: flex-end;
+  gap: 10px 16px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-toolbar .tl-listbox {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-toolbar .tl-listbox-caption {
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+  font-weight: 500;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-toolbar .tl-listbox-btn {
+  block-size: 32px;
+  padding: 0 10px;
+  border-color: var(--tl-border);
+  border-radius: var(--tl-radius-sm);
+  background: var(--tl-surface);
+  font-size: var(--tl-fs-meta);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-segmented {
+  align-self: flex-end;
+  gap: 2px;
+  padding: 3px;
+  border-color: var(--tl-border-weak);
+  border-radius: var(--tl-radius-pill);
+  background: var(--tl-surface-sunken);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-seg-btn {
+  padding: 5px 12px;
+  border-radius: var(--tl-radius-pill);
+  font-size: var(--tl-fs-meta);
+  color: var(--tl-fg-secondary);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-seg-btn[aria-pressed='true'] {
+  background: var(--tl-surface-raised);
+  color: var(--tl-fg);
+  box-shadow: var(--tl-shadow-1);
+  font-weight: 600;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-active-filters {
+  padding-inline: 2px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-kpi {
+  gap: 10px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-kpi {
+  padding: 10px 12px 9px;
+  border: 1px solid var(--tl-border-weak);
+  border-radius: var(--tl-radius-md);
+  background: var(--tl-surface);
+  box-shadow: var(--tl-shadow-1);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-kpi-label {
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+  font-weight: 500;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-kpi-value {
+  margin-block: 2px 1px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-kpi-foot {
+  color: var(--tl-fg-tertiary);
+  font-size: var(--tl-fs-caption);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-body {
+  /* 可长大、不被压小：视口矮时让 .tl-reasoning 自己滚动，不能把舞台截掉。 */
+  flex: 1 0 auto;
+  gap: 12px;
+  min-block-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-top {
+  flex: 1 1 auto;
+  grid-template-columns: 144px minmax(0, 1fr) 300px;
+  gap: 12px;
+  align-items: stretch;
+  min-block-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-figure {
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-figure > .tl-reasoning-main {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  block-size: 100%;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-main,
+:is(.threadline-app, .threadline-impact-root) .tl-card {
+  border-color: var(--tl-border-weak);
+  border-radius: var(--tl-radius-lg);
+  background: var(--tl-surface);
+  box-shadow: var(--tl-shadow-1);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-main {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-main-head,
+:is(.threadline-app, .threadline-impact-root) .tl-card-head {
+  gap: 8px;
+  padding: 10px 14px;
+  border-block-end-color: var(--tl-border-weak);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-main-title,
+:is(.threadline-app, .threadline-impact-root) .tl-card-title {
+  font-size: var(--tl-fs-meta);
+  font-weight: 650;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-badge {
+  padding: 0 7px;
+  border-color: var(--tl-border-weak);
+  background: var(--tl-surface-sunken);
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta-sm);
+  line-height: 20px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-stage {
+  flex: 1 1 auto;
+  block-size: auto;
+  min-block-size: 300px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-side {
+  gap: 12px;
+  min-block-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-side .tl-rank-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+/* 维度导航成为稳定的侧栏，不再是一排散开的裸文字 */
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-nav {
+  align-self: stretch;
+  gap: 2px;
+  min-block-size: 0;
+  padding: 8px 6px;
+  border: 1px solid var(--tl-border-weak);
+  border-radius: var(--tl-radius-md);
+  background: var(--tl-surface-sunken);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-nav::before {
+  content: attr(aria-label);
+  display: block;
+  padding: 2px 8px 6px;
+  color: var(--tl-fg-tertiary);
+  font-size: var(--tl-fs-caption);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-nav-btn {
+  display: flex;
+  align-items: center;
+  min-block-size: 36px;
+  padding: 6px 9px;
+  border-color: transparent;
+  color: var(--tl-fg-secondary);
+  font-size: var(--tl-fs-meta);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-nav-btn[aria-pressed='true'] {
+  border-color: var(--tl-border-weak);
+  background: var(--tl-surface);
+  color: var(--tl-fg);
+  box-shadow: var(--tl-shadow-1);
+  font-weight: 600;
+}
+
+/* ---- 矩形树图：留缝、圆角、文字层级 ---- */
+
+:is(.threadline-app, .threadline-impact-root) .tl-treemap {
+  padding: 10px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-treemap:has(.tl-tree-cell:hover) .tl-tree-cell:not(:hover):not([data-selected='true']) {
+  opacity: 0.5;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-treemap:has(.tl-tree-cell[data-selected='true']) .tl-tree-cell:not([data-selected='true']) {
+  opacity: 0.62;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-tree-rect {
+  stroke: var(--tl-surface);
+  stroke-width: 1.5px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-tree-cell:hover .tl-tree-rect {
+  stroke: var(--tl-border-strong);
+  stroke-width: 1.5px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-tree-cell[data-selected='true'] .tl-tree-rect {
+  stroke: var(--tl-accent);
+  stroke-width: 2px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-tree-name {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-tree-value {
+  font-size: 11px;
+  fill: var(--tl-fg-secondary);
+}
+
+/* ---- 词云：让文字成为主体，背景退后 ---- */
+
+:is(.threadline-app, .threadline-impact-root) .tl-word-cloud {
+  margin: 10px;
+  block-size: calc(100% - 20px);
+  border: 1px solid var(--tl-border-weak);
+  border-radius: var(--tl-radius-md);
+  background:
+    radial-gradient(70% 70% at 50% 42%, color-mix(in srgb, var(--tl-accent) 5%, transparent), transparent 70%),
+    var(--tl-surface-sunken);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-cloud-word {
+  line-height: 1.15;
+  letter-spacing: -0.012em;
+  transition: color var(--tl-dur-fast) ease, background var(--tl-dur-fast) ease, opacity var(--tl-dur-fast) ease;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-cloud-word[data-weight='1'],
+:is(.threadline-app, .threadline-impact-root) .tl-cloud-word[data-weight='0.9'],
+:is(.threadline-app, .threadline-impact-root) .tl-cloud-word[data-weight='0.8'] {
+  font-weight: 650;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-cloud-word[data-selected='true'] {
+  border-radius: var(--tl-radius-sm);
+  background: var(--tl-active);
+  text-decoration: none;
+}
+
+/* ---- 列表 ---- */
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-listwrap {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-table {
+  font-size: var(--tl-fs-meta);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-sort-btn {
+  padding: 9px 10px;
+  font-weight: 600;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-table th {
+  color: var(--tl-fg-secondary);
+  background: var(--tl-surface-sunken);
+  font-weight: 600;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-table th:not(:has(.tl-sort-btn)) {
+  padding: 9px 10px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-table td {
+  padding: 8px 10px;
+  border-block-end-color: var(--tl-border-weak);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--tl-surface-sunken) 42%, transparent);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-cell-main {
+  color: var(--tl-fg);
+  font-family: var(--tl-font);
+  font-size: var(--tl-fs-meta);
+  font-weight: 500;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-list-foot {
+  padding: 7px 10px;
+}
+
+/* ---- 排行 / 详情 ---- */
+
+:is(.threadline-app, .threadline-impact-root) .tl-rank-list {
+  flex: 1 1 auto;
+  max-block-size: none;
+  min-block-size: 0;
+  gap: 2px;
+  padding: 8px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-rank-row {
+  grid-template-columns: 20px minmax(0, 1fr) 48px;
+  gap: 2px 7px;
+  padding: 5px 7px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-rank-name {
+  font-family: var(--tl-font);
+  font-size: var(--tl-fs-meta);
+  font-weight: 500;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-rank-track {
+  block-size: 4px;
+  background: var(--tl-hover);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-rank-row[data-selected='true'] {
+  border-color: color-mix(in srgb, var(--tl-accent) 36%, var(--tl-border-weak));
+  background: color-mix(in srgb, var(--tl-accent) 10%, var(--tl-surface));
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-detail-card {
+  padding-block-end: 10px;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-detail-subject {
+  padding: 10px 14px 4px;
+  font-family: var(--tl-font);
+  font-size: var(--tl-fs-subtitle);
+  font-weight: 650;
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-detail-row {
+  padding: 3px 14px;
+  font-size: var(--tl-fs-meta-sm);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-sentence-list {
+  gap: 8px;
+  padding: 10px 14px 0;
+  border-block-start-color: var(--tl-border-weak);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-sentence {
+  padding: 8px 10px;
+  border-color: var(--tl-border-weak);
+  border-radius: var(--tl-radius-sm);
+  background: var(--tl-surface-sunken);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-sentence-text {
+  font-size: var(--tl-fs-meta);
+  line-height: var(--tl-lh-loose);
+}
+
+:is(.threadline-app, .threadline-impact-root) .tl-sentence-empty {
+  padding: 12px 14px;
+}
+
+/* 切换视图不再把整块内容做位移动画；内容直接可见，稳定第一。 */
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-view-entering,
+:is(.threadline-app, .threadline-impact-root) .tl-reasoning-view-leaving {
+  animation: none;
+}
+
+/* ---- 容器断点（与旧规则同一组断点，保证窄屏可用） ---- */
+
+@container threadline (max-width: 1099.98px) {
+  :is(.threadline-app, .threadline-impact-root) .threadline-range {
+    /* base.css 在窄屏把日期筛选 order:3，margin-left:auto 的 header-end 会先占右端，
+     * 造成“右侧一坨、左侧 600px 空白”。恢复 DOM 顺序：日期在左、覆盖率/按钮在右。 */
+    order: 0;
+  }
+}
+
+@container threadline (max-width: 1279.98px) {
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-top {
+    grid-template-columns: 132px minmax(0, 1fr) 272px;
+  }
+}
+
+@container threadline (max-width: 1079.98px) {
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-top {
+    grid-template-columns: 132px minmax(0, 1fr);
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-kpi {
+    /* 窄屏下五格会压到说明文字只剩省略号；3+2 两行更好读。 */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-side {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-side .tl-rank-card {
+    max-block-size: 320px;
+  }
+}
+
+@container threadline (max-width: 759.98px) {
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-nav {
+    inline-size: 100%;
+    flex-direction: column;
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-toolbar {
+    align-items: flex-start;
+  }
+
+  :is(.threadline-app, .threadline-impact-root) .tl-segmented {
+    align-self: flex-start;
+    margin-inline-start: 0;
+  }
+}
+
+@container threadline (max-width: 719.98px) {
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-kpi {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.threadline-app, .threadline-impact-root) .tl-graph-density-btn,
+  :is(.threadline-app, .threadline-impact-root) .tl-graph-zoom-btn,
+  :is(.threadline-app, .threadline-impact-root) .tl-nav-btn,
+  :is(.threadline-app, .threadline-impact-root) .tl-seg-btn,
+  :is(.threadline-app, .threadline-impact-root) .tl-tree-rect,
+  :is(.threadline-app, .threadline-impact-root) .tl-cloud-word,
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-view-entering,
+  :is(.threadline-app, .threadline-impact-root) .tl-reasoning-view-leaving {
+    transition: none;
+    animation: none;
+  }
+}

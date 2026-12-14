@@ -646,6 +646,8 @@ export const CLOUD_MAX_WORDS = 50
 /** 字号区间：大词 40px、小词 10px（对数压缩，避免头尾差两个数量级时小词不可读）。 */
 const CLOUD_MIN_FONT_SIZE = 10
 const CLOUD_MAX_FONT_SIZE = 40
+/** 少量词时把锚点铺到四周，而不是全部挤在螺旋的第一个空位。 */
+const CLOUD_SPREAD_MAX_WORDS = 8
 /** 行高：与 CSS 的 line-height 一致，测量高度 = 字号 × 这个值（两端口径唯一）。 */
 const CLOUD_WORD_LINE_HEIGHT = 1.2
 /** 词框之间保留的最小空隙（px）：贴着也算重叠，否则视觉上会粘在一起。 */
@@ -799,12 +801,25 @@ export function layoutWordCloud(
         right.fontSize - left.fontSize || right.chars - left.chars || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0),
     )
   const points = spiralPoints(width, height, CLOUD_CANDIDATE_COUNT)
+  const fontMax = Math.max(CLOUD_MAX_FONT_SIZE, ...sorted.map((entry) => entry.fontSize))
+  const spreadAnchors =
+    sorted.length > 1 && sorted.length <= CLOUD_SPREAD_MAX_WORDS
+      ? sorted.map((_, index) =>
+          index === 0
+            ? { x: width / 2, y: height / 2 }
+            : {
+                x: width / 2 + Math.cos(index * 2.399963229728653) * width * 0.285,
+                y: height / 2 + Math.sin(index * 2.399963229728653) * height * 0.27,
+              },
+        )
+      : null
   const placed: CloudPlacement[] = []
   const occupied: Rect[] = []
   let skipped = 0
 
-  for (const entry of sorted) {
-    let size = Math.min(CLOUD_MAX_FONT_SIZE, Math.max(CLOUD_MIN_FONT_SIZE, entry.fontSize))
+  for (let entryIndex = 0; entryIndex < sorted.length; entryIndex += 1) {
+    const entry = sorted[entryIndex]
+    let size = Math.min(fontMax, Math.max(CLOUD_MIN_FONT_SIZE, entry.fontSize))
     let done = false
     for (;;) {
       const metrics = measure(entry.text, size, entry.weight)
@@ -812,7 +827,8 @@ export function layoutWordCloud(
       const boxW = metrics.width + CLOUD_WORD_PADDING_X * 2
       const boxH = metrics.height
       if (boxW <= width && boxH <= height) {
-        for (const point of points) {
+        const candidates = spreadAnchors === null ? points : [spreadAnchors[entryIndex], ...points]
+        for (const point of candidates) {
           const rect: Rect = { x: point.x - boxW / 2, y: point.y - boxH / 2, w: boxW, h: boxH }
           if (!rectInside(rect, width, height)) continue
           if (occupied.some((other) => rectsOverlap(other, rect, CLOUD_BOX_GAP))) continue
@@ -936,7 +952,16 @@ export function WordCloud(props: WordCloudProps): React.ReactElement {
     return () => observer.disconnect()
   }, [])
 
-  const layout = React.useMemo(() => layoutWordCloud(entries, box, measure), [entries, box, measure])
+  const layout = React.useMemo(() => {
+    const area = Math.sqrt((box.width * box.height) / (900 * 420))
+    const sparse = entries.length > 0 && entries.length <= CLOUD_SPREAD_MAX_WORDS ? 1.38 : entries.length <= 16 ? 1.15 : 1
+    const scale = Math.min(1.7, Math.max(1, area * sparse))
+    const scaled =
+      scale === 1
+        ? entries
+        : entries.map((entry) => ({ ...entry, fontSize: Math.round(entry.fontSize * scale) }))
+    return layoutWordCloud(scaled, box, measure)
+  }, [entries, box, measure])
 
   const totalChars = props.groups.reduce((sum, group) => sum + group.chars, 0)
   /* 「未显示」= 放不下的 + 因为只画前 50 个而没参与排版的（两者都必须说出数量）。 */

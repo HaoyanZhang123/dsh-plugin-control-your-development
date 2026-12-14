@@ -121,7 +121,7 @@ export const zh: Record<MessageKey, string> = {
   "map.rootCluster": "根目录",
   "reasoning.tab": "思维链",
   "reasoning.treemap": "矩形树图",
-  "reasoning.cloud": "图标云",
+  "reasoning.cloud": "词云",
   "reasoning.list": "列表",
   "reasoning.charsUnit": "字符",
   "reasoning.group": "分组",

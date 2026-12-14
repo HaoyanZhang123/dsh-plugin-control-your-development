@@ -30,9 +30,12 @@ planning, task assignment or code editing.
 
 ## Features
 
-- **Relation graph of the current directory.** A deterministic force-directed layout where folders are
-  rounded cards and files are dots. Edges are layered (skeleton, top-3 co-occurrence, the rest on hover),
-  capped at `1.6 ×` node count so the graph never turns into a spider web.
+- **Relation graph of the current directory.** A deterministic layout where folders are rounded cards and
+  files are dots; node positions never reshuffle when details arrive or a node is selected. Edges are
+  layered (skeleton, top-3 co-occurrence, the rest on hover), capped at `1.6 ×` node count.
+- **Stable, restrained motion.** Detail arrival never replays or reflows the graph. Changing directory or
+  turn runs one 220ms fade + slight scale on the whole scene layer (Web Animations API). Reduced motion
+  skips it; if animation is paused or throttled, the content stays visible.
 - **Folder-to-folder links.** Aggregated from real cross-directory relations only. Folders with no real
   relation go to a perimeter ring and are never connected by a fabricated edge.
 - **Node cap with an honest switch.** Up to 40 files by default; a persistent `Show N/M` chip switches to
@@ -45,6 +48,36 @@ planning, task assignment or code editing.
   refresh, card or list view, virtualization beyond 200 rows.
 - **Zero third-party runtime dependencies.** `dependencies` is an empty object; React and `@deepseek-ai/*`
   are peer dependencies provided by the host.
+
+## Performance (1.6.0)
+
+Measured on a real mounted `ThreadlineTabView` with one fixture (900 files / 44 root entries / 16
+directories / 12 turns), using Chrome `Performance.getMetrics()` `TaskDuration` (it includes the fixed
+CDP polling, rAF waits and snapshot overhead). Median of 3 runs:
+
+| 12-step workload | 1.5.6 baseline | 1.6.0 | 100× target | Result |
+| --- | ---: | ---: | ---: | ---: |
+| 12 sequential detail arrivals | 1530.7 ms | **64.7 ms** | 15.3 ms | **23.7×** |
+| 12 real turn-block clicks | 895.4 ms | **96.6 ms** | 9.0 ms | **9.3×** |
+| First open to first usable graph | 390.0 ms | **176.6 ms** | — | 2.2× |
+| File select → evidence panel (one shot, auxiliary) | 332.9 ms | **30.6 ms** | — | 10.9× |
+
+**The 100× goal was not reached.** This pass replaces per-frame re-rendering of the whole SVG with
+one-time layout solving; detail arrival only updates necessary text, and turn clicks no longer remount the
+graph or rebuild edge/index state. Yet the minimal React commit floor — an independent component doing
+one state update through the same measurement pipeline — is already **12.84 ms / 12 steps**. The turn 100×
+target (9.0 ms) is below that floor and cannot be reached physically; the detail target (15.3 ms) sits only
+2.5 ms above the floor, while ~51.8 ms of product work remains (React commit, derivation over the 900-file
+input, necessary DOM updates). No remaining middleware layer offers another 4× win.
+
+Reproduce (inside `plugin/`):
+
+```bash
+node tests/perf/browser-bench.mjs --runs 3 --skip-selection --out perf-final.json
+```
+
+This workspace's recorded results and raw output are in `output/_verify/threadline/T105-perf/` (evidence,
+not shipped in the package).
 
 ## Installation
 
@@ -120,7 +153,7 @@ page height:
 | **Word cloud** | Text as the graphic, sized by weight. Two-phase layout: canvas `measureText` first, then deterministic spiral placement with collision detection. Words that do not fit are counted, never silently dropped. | Scanning vocabulary |
 | **List** | Sortable table with ratio bars. Group and sentence rows are paged, so a dimension with tens of thousands of groups still renders instantly. | Auditing exact numbers |
 
-![Reasoning tab, treemap view: four groups sized by character count, with the KPI strip and ranking on the right](docs/images/reasoning-treemap.png)
+![Reasoning tab, treemap view: five groups sized by character count, with the KPI strip and ranking on the right](docs/images/reasoning-treemap.png)
 
 ### Filters that actually filter
 
@@ -179,21 +212,19 @@ plugin/
 
 ## Project status
 
-> **v1.5.6 is the default version on npm (`latest`) and is still being iterated on.**
->
-> It works, but a few things are worth knowing up front:
+> **v1.6.0 is the current release on npm (`latest`).**
 >
 > - **The Reasoning tab is functionally complete.** Treemap / word cloud / list, and all six filters
->   (range, turn, model, language, record, preset) genuinely change the derived data. The language and
->   preset filters actually take effect, and the page honestly reports "loaded N/M sessions".
->   List rows are paged rather than rendered all at once. Visuals and interaction will keep being adjusted.
+>   (range, turn, model, language, record, preset) genuinely change the derived data. This pass layers
+>   the heading, filter bar, KPI cards, dimension rail and three views more clearly, lets the main graph
+>   fill the available height, and unifies typography/spacing across labels, rankings, lists and sentences.
 > - **"Standalone page" is a visual claim, not an architectural one.** A DSH UI plugin can only
 >   register into an existing slot (this one uses `conversation.view`); there is no public API for
 >   opening an independent window or route. The Reasoning tab fills the area, has an opaque
 >   background and scrolls internally, but it is **still rendered inside the conversation container**.
-> - **Performance** only gained an "unchanged log is not re-read" cache. The first open still pays a
->   full scan; going further needs incremental log reading, which conflicts with this project's
->   "permanently read-only" rule — not decided yet.
+> - **Performance** is documented above: detail arrival 1530.7→64.7ms (23.7×), turn click 895.4→96.6ms
+>   (9.3×). The 100× goal was not reached; it is at or below the minimal React commit floor.
+>   First open still pays one scan.
 > - **Upgrades are not automatic.** An already-installed copy must be uninstalled and reinstalled to
 >   pick up a new version (host limitation).
 >
@@ -201,8 +232,15 @@ plugin/
 
 ## Releases
 
-Current release: **panel plugin v1.5.6** (npm `latest`, actively being polished).
+Current release: **panel plugin v1.6.0** (npm `latest`).
 
+> **v1.6.0**: removes the per-frame rAF geometry clock in favour
+> of stable geometry plus a one-shot scene transition when the view changes; detail arrival no longer
+> reshuffles or remounts the graph. Both graphs are `React.memo`; base/focus edges are split, path and
+> status indexes are cached, and turn edges are capped at 1.6× the node count. The graph header, labels,
+> hubs and canvas, and the Reasoning heading, filters, KPI cards, columns and views were restyled.
+> Real-component benchmark: 12 detail arrivals 1530.7→64.7ms (23.7×), turn clicks 895.4→96.6ms (9.3×),
+> select→evidence panel 332.9→30.6ms (10.9×). 100× was not reached; see “Performance” above.
 > **v1.5.6**: bug-fix release on top of 1.5.5. The graph no longer flashes twice on load — it used to
 > paint once with a fallback canvas size and then re-lay out at the real size, which read as two separate
 > entrances (the measurement now happens before paint). The Reasoning tab no longer renders blank: its

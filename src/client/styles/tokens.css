@@ -74,10 +74,10 @@
    * 顺序固定 → 同输入同配色（截图可复现）。
    */
   --tl-chart-1: color-mix(in oklab, var(--dsw-alias-state-business-primary, #808080) 32%, var(--tl-surface-raised));
-  --tl-chart-2: color-mix(in oklab, var(--dsw-alias-state-idle-primary, #808080) 32%, var(--tl-surface-raised));
+  --tl-chart-2: color-mix(in oklab, color-mix(in oklab, var(--dsw-alias-link, #808080) 55%, var(--dsw-alias-state-success-primary, #808080) 45%) 26%, var(--tl-surface-raised));
   --tl-chart-3: color-mix(in oklab, var(--dsw-alias-state-success-primary, #808080) 30%, var(--tl-surface-raised));
   --tl-chart-4: color-mix(in oklab, var(--dsw-alias-state-warn-primary, #808080) 30%, var(--tl-surface-raised));
-  --tl-chart-5: color-mix(in oklab, var(--dsw-alias-link, #808080) 30%, var(--tl-surface-raised));
+  --tl-chart-5: color-mix(in oklab, color-mix(in oklab, var(--dsw-alias-link, #808080) 42%, var(--dsw-alias-state-error-primary, #808080) 58%) 28%, var(--tl-surface-raised));
   --tl-chart-6: color-mix(in oklab, var(--dsw-alias-state-warn-label, #808080) 30%, var(--tl-surface-raised));
   --tl-chart-7: color-mix(in oklab, var(--dsw-alias-state-error-primary, #808080) 26%, var(--tl-surface-raised));
   --tl-chart-8: color-mix(in oklab, var(--dsw-alias-label-tertiary, #808080) 34%, var(--tl-surface-raised));
@@ -91,10 +91,10 @@
    * 所以词云用同一色相的深色版："--tl-chart-N" 反混中性深色面。
    */
   --tl-chart-ink-1: color-mix(in oklab, var(--dsw-alias-state-business-primary, #808080) 78%, var(--tl-fg));
-  --tl-chart-ink-2: color-mix(in oklab, var(--dsw-alias-state-idle-primary, #808080) 78%, var(--tl-fg));
+  --tl-chart-ink-2: color-mix(in oklab, color-mix(in oklab, var(--dsw-alias-link, #808080) 55%, var(--dsw-alias-state-success-primary, #808080) 45%) 76%, var(--tl-fg));
   --tl-chart-ink-3: color-mix(in oklab, var(--dsw-alias-state-success-primary, #808080) 76%, var(--tl-fg));
   --tl-chart-ink-4: color-mix(in oklab, var(--dsw-alias-state-warn-primary, #808080) 76%, var(--tl-fg));
-  --tl-chart-ink-5: color-mix(in oklab, var(--dsw-alias-link, #808080) 76%, var(--tl-fg));
+  --tl-chart-ink-5: color-mix(in oklab, color-mix(in oklab, var(--dsw-alias-link, #808080) 42%, var(--dsw-alias-state-error-primary, #808080) 58%) 76%, var(--tl-fg));
   --tl-chart-ink-6: color-mix(in oklab, var(--dsw-alias-state-warn-label, #808080) 76%, var(--tl-fg));
   --tl-chart-ink-7: color-mix(in oklab, var(--dsw-alias-state-error-primary, #808080) 72%, var(--tl-fg));
   --tl-chart-ink-8: color-mix(in oklab, var(--dsw-alias-label-tertiary, #808080) 80%, var(--tl-fg));

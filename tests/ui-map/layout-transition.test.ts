@@ -64,7 +64,7 @@ function rules(css: string): Array<{ selector: string; body: string }> {
   return result
 }
 
-test('folder 模式的几何类不得再声明 transition（几何由 rAF 统一驱动）', () => {
+test('folder 模式的几何类不得再声明 transition（几何一次结算）', () => {
   /**
    * 范围说明（**这条边界是刻意的**）：
    * - `.tl-ofile*` / `.tl-foldhub*` = 脉络图（folder 模式）→ 几何已交给 rAF，CSS 不许再有；
@@ -84,7 +84,7 @@ test('folder 模式的几何类不得再声明 transition（几何由 rAF 统一
   assert.deepEqual(offenders, [], '这些规则仍在给 folder 几何声明 transition（会与 rAF 打架）：\n' + offenders.join('\n'))
 })
 
-test('folder 与 turn **两种模式**的几何类都不得声明 transition（几何统一由 rAF 驱动）', () => {
+test('folder 与 turn **两种模式**的几何类都不得声明 transition（同一份稳定几何）', () => {
   /**
    * 语义演进（说明，不是放宽）：
    * - P2 时只有 folder 交给 rAF，turn 仍用 CSS 几何过渡；
@@ -104,7 +104,7 @@ test('folder 与 turn **两种模式**的几何类都不得声明 transition（�
   assert.deepEqual(offenders, [], '这些规则仍在给几何声明 transition（会与 rAF 打架）：\n' + offenders.join('\n'))
 })
 
-test('turn 图也由 rAF 驱动（CSS 里不再有它的几何过渡）', () => {
+test('turn 图的几何也一次写入（CSS 里不再有它的几何过渡）', () => {
   /* 只看真正声明过渡属性的规则（排除 reduced-motion 段里那些 transition: none）。 */
   const core = rules(CODE).filter(
     (rule) => rule.selector.includes('.tl-fnode-core') && /transition:/.test(rule.body) && !/transition:\s*none/.test(rule.body),
@@ -118,7 +118,7 @@ test('turn 图也由 rAF 驱动（CSS 里不再有它的几何过渡）', () => 
 })
 
 
-test('--tl-dur-layout 令牌存在，并在 reduced-motion 下归零（现在是 rAF 时长的事实源）', () => {
+test('--tl-dur-layout 令牌存在，并在 reduced-motion 下归零', () => {
   assert.match(TOKENS, /--tl-dur-layout:\s*\d+ms/, '必须定义布局时长令牌')
   const reduced = TOKENS.slice(TOKENS.indexOf('@media (prefers-reduced-motion: reduce)'))
   assert.match(reduced, /--tl-dur-layout:\s*0ms/, 'reduced-motion 下时长必须归零（rAF 直接到终点）')
@@ -150,20 +150,26 @@ test('节点 / 卡片 / 标签 / 边仍然保留颜色与透明度过渡（功�
   assert.match(find('.tl-ofile-label'), /opacity var\(--tl-dur-base\)/, '标签透明度过渡必须保留')
 })
 
-test('rAF 时钟真的接入了 FolderMap（不是写了函数没人用）', () => {
+test('两张图都换成 useSceneReveal，且不再引用旧 rAF 时钟', () => {
   const source = readFileSync(join(PLUGIN_ROOT, 'src', 'client', 'ui', 'map', 'FolderMap.ts'), 'utf8')
-  assert.match(source, /import \{ useSceneFrameState \} from '\.\/useSceneClock\.ts'/, '必须引入唯一几何时钟')
-  assert.match(source, /useSceneFrameState\(baseGeometry,/, '必须把布局快照喂给时钟')
-  assert.match(source, /restartOn: props\.currentPath/, '视图身份 = 当前目录（换目录 = 全新入场）')
-  assert.match(source, /applyDragOffsets\(renderedBase, dragOffsets\)/, '拖动偏移必须叠在**插值结果**之上')
+  const turnSource = readFileSync(join(PLUGIN_ROOT, 'src', 'client', 'ui', 'map', 'FileGraph.ts'), 'utf8')
+  for (const file of [source, turnSource]) {
+    assert.match(file, /useSceneReveal\(sceneRef,/, '必须使用一次性场景入场')
+    assert.doesNotMatch(file, /useSceneFrameState|useNodeFramesState|useSceneClock/, '旧逐帧时钟必须删干净')
+    assert.doesNotMatch(file, /requestAnimationFrame\(/, '渲染路径不得再用 rAF 推进 React 状态')
+  }
+  assert.match(source, /useSceneReveal\(sceneRef, 'folder:' \+ props\.currentPath/, 'folder 的视图身份 = 当前目录')
+  assert.match(turnSource, /useSceneReveal\(sceneRef, 'turn:' \+ String\(props\.turn\?\.turn\.n \?\? ''\)/, 'turn 的视图身份 = 轮次号')
 })
 
-test('reduced-motion 下几何时钟直接到终点（不播动画，信息不减）', () => {
-  const clock = readFileSync(join(PLUGIN_ROOT, 'src', 'client', 'ui', 'map', 'useSceneClock.ts'), 'utf8')
-  const body = clock.replace(/\/\*[\s\S]*?\*\//g, '')
-  assert.match(body, /options\.reducedMotion/, 'reduced-motion 必须是时钟的显式输入')
-  assert.match(body, /if \(renderedRef\.current === null \|\| !canAnimate\)/, '不允许动画时必须走"直接到终点"分支')
-  assert.match(body, /renderedRef\.current = target/, '终点必须写目标帧本身（不是插值近似）')
+test('场景入场只做整层 220ms 过渡，且 reduced-motion 直接跳过', () => {
+  const reveal = readFileSync(join(PLUGIN_ROOT, 'src', 'client', 'ui', 'map', 'useSceneReveal.ts'), 'utf8')
+  const body = reveal.replace(/\/\*[\s\S]*?\*\//g, '')
+  assert.match(body, /if \(previous\.current === viewKey\) return undefined/, '同一视图不重播')
+  assert.match(body, /optionsRef\.current\.reducedMotion === true/, 'reduced-motion 必须是显式输入')
+  assert.match(body, /animate\.call\(element,/, '使用 WAAPI 一次性过渡（不经过 React 逐帧渲染）')
+  assert.match(body, /opacity: 0\.78/, '起始不透明度不得为 0（暂停/节流下内容仍可见）')
+  assert.doesNotMatch(body, /setState|useState|requestAnimationFrame/, '不得逐帧修改 React 状态')
 })
 
 test('reduced-motion 段必须把几何相关类的 transition 显式关掉', () => {

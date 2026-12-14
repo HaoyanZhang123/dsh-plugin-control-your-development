@@ -313,6 +313,12 @@ export function ReasoningView(props: ReasoningViewProps): React.ReactElement {
       ...(empty ? { 'data-empty': 'true' } : {}),
       ...(props.notice === undefined ? {} : { 'data-partial': 'true' }),
     },
+    h(
+      'header',
+      { className: 'tl-reasoning-head' },
+      h('h2', { className: 'tl-reasoning-heading' }, t('reasoning.tab')),
+      h('span', { className: 'tl-reasoning-head-note' }, t('reasoning.range') + ' · ' + filterValueText(t, filter, 'range')),
+    ),
     props.notice === undefined
       ? null
       : h('p', { className: 'tl-reasoning-notice', role: 'status', 'data-testid': 'reasoning-notice' }, props.notice),

@@ -1,4 +1,4 @@
-﻿/*
+/*
  * turns/status.ts —— 本轮文件状态（33 §4；纯函数，无 React）。
  *
  * 数据诚实（2026-11-05 核查：DSH 没有删除文件工具，也没有 delete 类事件）：
@@ -43,19 +43,29 @@ function caseKey(path: string): string {
   return path.toLowerCase()
 }
 
+/**
+ * 文件索引只依赖 `graph.files`/文件数组本身；点击不同轮次时同一个索引反复重建
+ * （900 文件 × 12 次 → profile 中 6ms+）。按输入的不可变身份缓存，WeakMap 不延长其寿命。
+ */
+const fileIndexCache = new WeakMap<object, Map<string, FileNode>>()
+
 function fileIndexOf(files: ReadonlyMap<string, FileNode> | readonly FileNode[]): Map<string, FileNode> {
+  const cached = fileIndexCache.get(files as object)
+  if (cached !== undefined) return cached
   const index = new Map<string, FileNode>()
   if (!Array.isArray(files)) {
     for (const [key, file] of files as ReadonlyMap<string, FileNode>) {
       index.set(key, file)
       index.set(caseKey(file.path), file)
     }
+    fileIndexCache.set(files as object, index)
     return index
   }
   for (const file of files as readonly FileNode[]) {
     index.set(file.path, file)
     index.set(caseKey(file.path), file)
   }
+  fileIndexCache.set(files as object, index)
   return index
 }
 

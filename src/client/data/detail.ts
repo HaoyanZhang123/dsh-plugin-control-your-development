@@ -212,8 +212,16 @@ export function createDetailStore(options: DetailStoreOptions): DetailStore {
       ...(previous?.detail === undefined ? {} : { detail: previous.detail }),
       ...(previous?.truncated === undefined ? {} : { truncated: previous.truncated }),
     }
-    touch(placeholder)
-    notify(placeholder)
+    /*
+     * 已有一份可显示的旧详情时不先发 loading（status 变 loading、detail 仍是旧值）：
+     * 那会让整个 tab 每轮多一次无内容的 React 提交，界面还会闪一下“读取中”。
+     * 旧数据继续显示到新结果到达；冷启动（无旧 detail）仍走 loading 通知，
+     * 失败/成功由下面的 ready/error 通知收口。
+     */
+    if (previous?.detail === undefined) {
+      touch(placeholder)
+      notify(placeholder)
+    }
     await acquire()
     try {
       if (disposed || generation !== requestGeneration) {

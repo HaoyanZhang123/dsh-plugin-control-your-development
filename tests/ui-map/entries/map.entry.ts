@@ -107,6 +107,8 @@ function readParams(): {
   reduced: boolean
   at: number | null
   nested: boolean
+  /** 文档截图夹具：给合成文件补一个确定性的大小，走「已知大小」的真实渲染路径。 */
+  sizes: boolean
   /** R12：domain=null 的空数据态（时间轴不画假柱子）。 */
   empty: boolean
   /** R12：时间轴 range 探针（range.today / range.7d / range.30d / range.all）。 */
@@ -128,6 +130,7 @@ function readParams(): {
     reduced: params.get('reduced') === '1',
     at: at !== null && Number.isFinite(at) ? at : null,
     nested: params.get('nested') === '1',
+    sizes: params.get('sizes') === '1',
     empty: params.get('empty') === '1',
     range: range === 'range.today' || range === 'range.7d' || range === 'range.30d' || range === 'range.all' ? range : null,
   }
@@ -168,7 +171,7 @@ function topDirOf(path: string): string {
 }
 
 /** 目录 → 直接子文件夹 + 直接文件（模拟 tree listing；产品里由 DATA 的 useDirectoryTree 提供）。 */
-function listingFor(currentPath: string, files: readonly FileNode[], extraDirs: readonly string[] = []): MapEntry[] {
+function listingFor(currentPath: string, files: readonly (FileNode & { size?: number })[], extraDirs: readonly string[] = []): MapEntry[] {
   const prefix = currentPath === '' ? '' : currentPath + '/'
   const dirs = new Set<string>()
   const direct: MapEntry[] = []
@@ -180,7 +183,12 @@ function listingFor(currentPath: string, files: readonly FileNode[], extraDirs: 
       dirs.add(prefix + rest.slice(0, slash))
       continue
     }
-    direct.push({ name: file.name, path: file.path, kind: 'file' })
+    direct.push({
+      name: file.name,
+      path: file.path,
+      kind: 'file',
+      ...(typeof file.size === 'number' ? { size: file.size } : {}),
+    })
   }
   // 额外造几个空子文件夹（验证枢纽卡与空子目录）。
   for (const name of extraDirs) dirs.add(prefix + name)
@@ -217,7 +225,16 @@ function App(): React.ReactElement {
       }),
     [params.files, params.dirs, params.nested],
   )
-  const nodes = dataset.files
+  const nodes = React.useMemo(
+    () =>
+      params.sizes
+        ? dataset.files.map((file, index) => ({
+            ...file,
+            size: 384 + ((index * 7919) % 180_000),
+          }))
+        : dataset.files,
+    [dataset.files, params.sizes],
+  )
   const fileIndex = React.useMemo(() => {
     const map = new Map<string, FileNode>()
     for (const file of nodes) {

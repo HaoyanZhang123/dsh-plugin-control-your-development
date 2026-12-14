@@ -28,6 +28,7 @@ import { cameraTransform, DEFAULT_CAMERA, GRAPH_ZOOM_STEP, panCameraBy, resetCam
 import {
   FOLDER_HOVER,
   FOLDER_LABEL_FONT_PX,
+  attachFolderRelations,
   layoutFolderGeometry,
   applyDragOffsets,
   layoutFolderLabels,
@@ -45,7 +46,6 @@ import { aggregateEdgePairs, dragThresholdExceeded, type EdgePair } from './pair
 import {
   FAMILY_COLOR,
   FAMILY_MESSAGE_KEY,
-  enterStyleOf,
   GRAPH_CLASS,
   GRAPH_DATA,
   GRAPH_HUB_PAIR_OPACITY,
@@ -55,12 +55,13 @@ import {
   type GraphDensity,
 } from './theme.ts'
 import { ZoomGroup } from './zoomGroup.ts'
-import { useSceneFrameState } from './useSceneClock.ts'
 import type { EvidenceModel } from './evidence.ts'
+import { useSceneReveal } from './useSceneReveal.ts'
 
 const h = React.createElement
 
 const STAGE_FALLBACK_HEIGHT = 420
+const NO_EDGES: readonly GraphEdge[] = []
 const FAMILY_ORDER = ['text', 'code', 'data', 'media', 'other'] as const
 /** 密度档位的展示顺序（骨架 / 标准 / 全部）。 */
 const DENSITY_ORDER: readonly GraphDensity[] = ['skeleton', 'standard', 'all']
@@ -174,10 +175,11 @@ function effectiveDensity(density: GraphDensity, expanded: boolean): GraphDensit
 }
 
 /** 当前目录关系图。 */
-export function FolderMap(props: FolderMapProps): React.ReactElement {
+function FolderMapImpl(props: FolderMapProps): React.ReactElement {
   const locale: Locale = props.locale ?? DEFAULT_LOCALE
   const t: Translator = React.useMemo(() => createTranslator(locale), [locale])
   const stageRef = React.useRef<HTMLDivElement | null>(null)
+  const sceneRef = React.useRef<SVGGElement | null>(null)
   const [size, setSize] = React.useState<{ width: number; height: number }>({ width: 0, height: 0 })
   const [hoverPath, setHoverPath] = React.useState<string | null>(null)
   const [inspectPath, setInspectPath] = React.useState<string | null>(null)
@@ -190,8 +192,6 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
   /** 「显示全部」状态：false = 40 档（默认），true = 全部档。 */
   const [showAllExpanded, setShowAllExpanded] = React.useState(false)
   const dragRef = React.useRef<DragState | null>(null)
-  /** 布局过渡时长（读 CSS 令牌 `--tl-dur-layout`；读不到就用 280ms）。 */
-  const layoutDurationRef = React.useRef<number>(280)
   /**
    * 本次交互是否经历过 pointer 阶段（真实鼠标 = 是；程序化 `.click()` / AT = 否）。
    * `beginDrag` 置 true，`handleTap` 消费后置回 false。
@@ -230,10 +230,6 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
       setSize((previous) => (previous.width === next.width && previous.height === next.height ? previous : next))
     }
     measure()
-    /* 读一次布局过渡时长（CSS 令牌是唯一事实源，这里不写死毫秒数）。 */
-    const raw = getComputedStyle(element).getPropertyValue('--tl-dur-layout').trim()
-    const parsed = raw.endsWith('ms') ? Number.parseFloat(raw) : raw.endsWith('s') ? Number.parseFloat(raw) * 1000 : NaN
-    if (Number.isFinite(parsed)) layoutDurationRef.current = parsed
     if (typeof ResizeObserver === 'undefined') return undefined
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -307,10 +303,17 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
         height: height,
         currentPath: props.currentPath,
         showAll: showAllExpanded,
-        edges: props.edges,
-        allEdges: props.allEdges,
+        edges: NO_EDGES,
       }),
-    [props.entries, props.files, props.currentPath, width, height, showAllExpanded, props.edges, props.allEdges],
+    [props.entries, props.files, props.currentPath, width, height, showAllExpanded],
+  )
+  const linkedGeometry: FolderGeometry = React.useMemo(
+    () =>
+      attachFolderRelations(baseGeometry, {
+        currentPath: props.currentPath,
+        ...(props.allEdges === undefined ? {} : { allEdges: props.allEdges }),
+      }),
+    [baseGeometry, props.allEdges, props.currentPath],
   )
 
   /**
@@ -322,44 +325,18 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches
   }, [props.reducedMotion])
+  useSceneReveal(sceneRef, 'folder:' + props.currentPath, { reducedMotion })
 
-  /**
-   * **唯一几何时钟**（P2）：`baseGeometry` 变化时用**单个 rAF 时间轴**把
-   * `previous → next` 插值出来，返回"当前可见帧"。
-   *
-   * 为什么不再让 CSS 做这件事（1.5.3 的做法，P2 已推翻）：
-   * 卡片走 CSS transition、文件夹图标的 `path.d` 按最新坐标立即重算、标签走另一组
-   * CSS 属性、边走另一个人工的 rAF —— 四张表各走各的，中间帧必然错位。
-   * 现在只有这一条时间轴：`renderedBase` 一帧一帧地推进，所有元素都从它取坐标。
-   *
-   * 可打断：新目标到来时从**当前可见帧**继续插值（见 `useSceneClock.ts`）。
-   *
-   * **视图身份 = 当前目录**（`restartOn`）：换目录时丢弃旧快照，所有节点从画布中心
-   * **生长**到新位置。以前切目录"碰巧"表现为生长（两次目录的文件几乎不重合，
-   * 自然走"新节点"分支）；现在显式声明，行为确定、与轮次图观感一致。
-   * 同一目录内切密度/缩放/拖动仍保留原有的平滑插值。
-   */
-  const sceneState = useSceneFrameState(baseGeometry, {
-    durationMs: layoutDurationRef.current,
-    reducedMotion,
-    /* 拖动中不插值（拖动是逐帧跟随，再插值会黏滞）。 */
-    immediate: dragRef.current !== null,
-    restartOn: props.currentPath,
-  })
-  const renderedBase: FolderGeometry = sceneState.frame
-  /** 几何正在生长时不播逐元素入场动画（否则两套动画打架）。 */
-  const sceneGrowing = sceneState.growing
-
-  /** 叠加拖动偏移（纯函数、不重跑模拟）—— 偏移叠在**插值结果**之上。 */
+  /** 坐标只来自布局缓存；叠加拖动偏移（纯函数、不重跑模拟）。 */
   const geometry: FolderGeometry = React.useMemo(
-    () => applyDragOffsets(renderedBase, dragOffsets),
-    [renderedBase, dragOffsets],
+    () => applyDragOffsets(linkedGeometry, dragOffsets),
+    [linkedGeometry, dragOffsets],
   )
 
   /** 叠加拖动偏移后的**目标**几何（终点帧；只用于"决定画什么/标签落在哪"，不用于逐帧坐标）。 */
   const targetGeometry: FolderGeometry = React.useMemo(
-    () => applyDragOffsets(baseGeometry, dragOffsets),
-    [baseGeometry, dragOffsets],
+    () => applyDragOffsets(linkedGeometry, dragOffsets),
+    [linkedGeometry, dragOffsets],
   )
 
   /**
@@ -407,10 +384,9 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
       currentPath: props.currentPath,
       offsets: dragOffsets,
       showAll: true,
-      edges: props.edges,
-      allEdges: props.allEdges,
+      edges: NO_EDGES,
     })
-  }, [focusedMissing, props.entries, props.files, props.currentPath, width, height, dragOffsets, props.edges, props.allEdges])
+  }, [focusedMissing, props.entries, props.files, props.currentPath, width, height, dragOffsets])
 
   const extraNodes = React.useMemo(() => {
     if (focusedGeometry === null) return [] as FolderLayoutNode[]
@@ -732,7 +708,7 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
       t('inspector.file') +
       (geometry.hubCount > 0 ? ' · ' + t('map.folderCount', { count: geometry.hubCount }) : '')
 
-  const renderHub = (hub: FolderLayoutHub, hubIndex: number): React.ReactElement => {
+  const renderHub = (hub: FolderLayoutHub): React.ReactElement => {
     const hubKey = caseKey(hub.path)
     const isHoveredHub = hoveredKey === hubKey
     /**
@@ -771,10 +747,6 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
         'data-hovered': isHoveredHub ? 'true' : 'false',
         'data-selected': isHubSelected ? 'true' : 'false',
         'aria-pressed': isHubSelected ? 'true' : 'false',
-        /* 枢纽也要错峰（P2 修复：之前枢纽完全没有 --tl-enter-i，
-         * 于是它比文件节点先出现，与"节点先起"的契约不一致）。
-         * 序号 = 文件节点之后接着排，用同一个 enterStyleOf 规则。 */
-        style: enterStyleOf(nodes.length + hubIndex),
         'data-dragging': isHubDragged ? 'true' : 'false',
         role: 'button',
         tabIndex: 0,
@@ -862,10 +834,7 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
         'data-size-unknown': sizeUnknown ? 'true' : 'false',
         'data-size': typeof node.size === 'number' ? node.size : undefined,
         'aria-hidden': isFuture ? 'true' : undefined,
-        /* 入场动画的错峰序号（1.5.4 / P2）：与 turn 视图共用 `enterStyleOf`
-         * 这一条生成规则，不各写一套。CSS 只给前 30 个排延迟（再多就看不出差别）。
-         * 用自定义属性而不是 nth-child，避免"节点顺序变了延迟就乱"的耦合。 */
-        style: enterStyleOf(node.index, isFuture ? { pointerEvents: 'none' as const } : undefined),
+        style: isFuture ? { pointerEvents: 'none' as const } : undefined,
         role: 'button',
         tabIndex: isSelected || (selectedKey === null && node.index === 0) ? 0 : -1,
         'aria-label': ariaLabel,
@@ -932,6 +901,17 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
     if (label === undefined || !label.visible) return []
     const x = label.anchor === 'end' ? label.x + label.width : label.anchor === 'middle' ? label.x + label.width / 2 : label.x
     return [
+      h('rect', {
+        key: 'lb:' + node.path,
+        className: 'tl-ofile-label-bg',
+        x: label.x - 3,
+        y: label.y - 1,
+        width: label.width + 6,
+        height: FOLDER_LABEL_FONT_PX + 5,
+        rx: 4,
+        ry: 4,
+        'aria-hidden': true,
+      }),
       h(
         'text',
         {
@@ -1077,7 +1057,12 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
    * 这里**只上报模型**，不再渲染浮层 —— 证据由父级放进时间线区域并完全覆盖它
    * （D-35）。这样 folder 图与 turn 图共用同一个渲染器，Esc/关闭/焦点行为只有一份。
    */
-  const evidenceModel: EvidenceModel | null = (() => {
+  /*
+   * 证据模型必须是稳定引用：父级 setEvidence 会触发重渲染，若这里每次 render
+   * 都新建对象，effect 又会把它送回去 —— 选中文件后形成无限 setState 闭环
+   * （实测 300ms 内 12k 次 DOM mutation）。useMemo 把上报绑定到真实语义输入。
+   */
+  const evidenceModel = React.useMemo<EvidenceModel | null>(() => {
     if (selectedNode !== null) {
       const file = fileByKey.get(caseKey(selectedNode.path))
       const meta = [
@@ -1111,7 +1096,7 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
       groups: activePairGroups.map((group) => ({ type: group.type, labelKey: group.labelKey, texts: group.texts })),
       emptyText: t('state.unknown'),
     }
-  })()
+  }, [selectedNode, selectedEdges, selectedGroups, activePair, activePairGroups, fileByKey, t, formatTime])
 
   React.useEffect(() => {
     props.onEvidence?.(evidenceModel)
@@ -1197,18 +1182,26 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
       // 视图层：只做 transform（不改布局坐标）；背景 rect 不缩放，命中区始终是整块画布。
       h(
         'g',
-        { className: 'tl-graph-zoom-layer', 'data-zoom-layer': 'true', transform: cameraTransform(camera) },
-        // 枢纽 ↔ 枢纽（R11）画在**最底**：它是目录层的背景结构，不能盖过文件之间的真实关系。
-        ...drawnHubPairs.map(renderHubPair),
-        // 枢纽聚合边（跨目录真实关系）画在其次：线宽 = 聚合权重。
-        ...geometry.hubEdges.map(renderHubEdge),
-        ...drawnPairs.flatMap((item) => {
-          const element = renderEdge(item)
-          return element === null ? [] : [element]
-        }),
-        ...geometry.hubs.map((hub, hubIndex) => renderHub(hub, hubIndex)),
-        ...nodes.map(renderNode),
-        ...labelElements,
+        { ref: sceneRef, className: 'tl-scene-frame', 'data-scene-frame': 'true' },
+        h(
+          'g',
+          {
+            className: 'tl-graph-zoom-layer',
+            'data-zoom-layer': 'true',
+            transform: cameraTransform(camera),
+          },
+          // 枢纽 ↔ 枢纽（R11）画在**最底**：它是目录层的背景结构，不能盖过文件之间的真实关系。
+          ...drawnHubPairs.map(renderHubPair),
+          // 枢纽聚合边（跨目录真实关系）画在其次：线宽 = 聚合权重。
+          ...geometry.hubEdges.map(renderHubEdge),
+          ...drawnPairs.flatMap((item) => {
+            const element = renderEdge(item)
+            return element === null ? [] : [element]
+          }),
+        ...geometry.hubs.map((hub) => renderHub(hub)),
+          ...nodes.map(renderNode),
+          ...labelElements,
+        ),
       ),
     )
   }
@@ -1234,15 +1227,8 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
       [GRAPH_DATA.fillRatio]: geometry.fillRatio.toFixed(3),
       'data-label-count': labels.filter((label) => label.visible).length,
       'data-zoom': String(camera.scale),
-      'data-reduced-motion': props.reducedMotion === true ? 'true' : 'false',
-      /**
-       * 场景运动状态（P3）：`grow` = 几何正在从中心生长。
-       *
-       * CSS 据此抑制 `.tl-ofile/.tl-foldhub` 的逐元素入场动画（它们含 translateY 与错峰延迟），
-       * 避免"节点一边从中心移动、一边还在淡入"的双重动画打架。
-       * 首次挂载不走这里（那时时钟直接到终点、不生长），CSS 入场动画照常播放。
-       */
-      'data-scene-motion': sceneGrowing ? 'grow' : 'idle',
+      'data-reduced-motion': reducedMotion ? 'true' : 'false',
+      'data-scene-motion': 'idle',
       'data-testid': props.testId,
     },
     h(
@@ -1250,56 +1236,66 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
       { className: 'tl-graph-head' },
       h(
         'div',
-        { className: 'tl-graph-title' },
-        t('graph.currentDir'),
+        { className: 'tl-graph-titleblock' },
         h(
-          'span',
-          { className: 'tl-graph-subtitle', 'data-current-path': props.currentPath },
-          currentLabel + (subtitle === '' ? '' : ' · ' + subtitle),
-        ),
-      ),
-      // 「显示 40/137」常驻 chip：>40 时出现，可点、就地切全部（**不是**菜单/弹窗）；
-      // 展开态变成「全部 137 · 收起」（pressed 描边）。诚实性信息，一直可见。
-      showAllChipVisible
-        ? h(
-            'button',
-            {
-              type: 'button',
-              className: 'tl-graph-note tl-graph-showall',
-              [GRAPH_DATA.showAll]: 'true',
-              [GRAPH_DATA.truncated]: showAllExpanded ? undefined : 'true',
-              'data-expanded': showAllExpanded ? 'true' : 'false',
-              'aria-pressed': showAllExpanded ? 'true' : 'false',
-              'data-testid': 'graph-show-all',
-              title: showingText,
-              onClick: toggleShowAll,
-            },
-            showingText,
-          )
-        : null,
-      // 关系计数（含"已按权重收拢"的诚实提示）。
-      h('span', { className: 'tl-graph-relations', 'data-graph-relations-note': 'true' }, relationsText),
-      densityGroup(),
-      h(
-        'div',
-        { className: 'tl-graph-legend', 'aria-label': t('legend.title'), role: 'group' },
-        ...FAMILY_ORDER.map((family) =>
+          'div',
+          { className: 'tl-graph-title' },
+          h('span', { className: 'tl-graph-kicker' }, t('graph.currentDir')),
           h(
             'span',
-            { key: family, className: 'tl-graph-legend-item', 'data-family': family },
-            h('span', { className: 'tl-graph-legend-dot', style: { background: FAMILY_COLOR[family] }, 'aria-hidden': true }),
-            h('span', null, t(FAMILY_MESSAGE_KEY[family])),
+            { className: 'tl-graph-subtitle', 'data-current-path': props.currentPath, title: props.currentPath },
+            currentLabel,
           ),
         ),
+        h(
+          'div',
+          { className: 'tl-graph-meta' },
+          subtitle === '' ? null : h('span', { className: 'tl-graph-counts' }, subtitle),
+          h('span', { className: 'tl-graph-relations', 'data-graph-relations-note': 'true' }, relationsText),
+          showAllChipVisible
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'tl-graph-note tl-graph-showall',
+                  [GRAPH_DATA.showAll]: 'true',
+                  [GRAPH_DATA.truncated]: showAllExpanded ? undefined : 'true',
+                  'data-expanded': showAllExpanded ? 'true' : 'false',
+                  'aria-pressed': showAllExpanded ? 'true' : 'false',
+                  'data-testid': 'graph-show-all',
+                  title: showingText,
+                  onClick: toggleShowAll,
+                },
+                showingText,
+              )
+            : null,
+        ),
       ),
-      h(ZoomGroup, {
-        camera,
-        onZoomOut: zoomOut,
-        onFit: fitCamera,
-        onZoomIn: zoomIn,
-        onReset: resetLayout,
-        locale: props.locale,
-      }),
+      h(
+        'div',
+        { className: 'tl-graph-tools' },
+        densityGroup(),
+        h(
+          'div',
+          { className: 'tl-graph-legend', 'aria-label': t('legend.title'), role: 'group' },
+          ...FAMILY_ORDER.map((family) =>
+            h(
+              'span',
+              { key: family, className: 'tl-graph-legend-item', 'data-family': family },
+              h('span', { className: 'tl-graph-legend-dot', style: { background: FAMILY_COLOR[family] }, 'aria-hidden': true }),
+              h('span', null, t(FAMILY_MESSAGE_KEY[family])),
+            ),
+          ),
+        ),
+        h(ZoomGroup, {
+          camera,
+          onZoomOut: zoomOut,
+          onFit: fitCamera,
+          onZoomIn: zoomIn,
+          onReset: resetLayout,
+          locale: props.locale,
+        }),
+      ),
     ),
     // 摘要条占位：**folder 模式没有本轮摘要，但必须占住同样的高度**（2026-11-08 修抖动）。
     //
@@ -1321,3 +1317,6 @@ export function FolderMap(props: FolderMapProps): React.ReactElement {
     h('div', { className: 'tl-graph-stage', ref: stageRef, 'data-graph-stage': 'true' }, stageContent()),
   )
 }
+
+/** 详情到达不改变此组件的 props 时，浅比较跳过整棵图的 reconciliation。 */
+export const FolderMap = React.memo(FolderMapImpl)

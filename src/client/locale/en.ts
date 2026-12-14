@@ -121,7 +121,7 @@ export const en: Record<MessageKey, string> = {
   "map.rootCluster": "Root",
   "reasoning.tab": "Reasoning",
   "reasoning.treemap": "Treemap",
-  "reasoning.cloud": "Icon cloud",
+  "reasoning.cloud": "Word cloud",
   "reasoning.list": "List",
   "reasoning.charsUnit": "chars",
   "reasoning.group": "Group",

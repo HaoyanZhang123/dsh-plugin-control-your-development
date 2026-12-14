@@ -30,9 +30,10 @@ import {
 import type { FileNode, SessionDetail, ThreadlineStatus, TurnDetail } from '../../shared/events/index.ts'
 import {
   buildCoSessionEdges,
-  buildCoTurnEdges,
   buildSequenceEdges,
   buildStructureEdges,
+  coTurnEvidence,
+  createEdge,
   finalizeGraph,
   turnFromDetail,
   type GraphEdge,
@@ -182,6 +183,7 @@ const InputMemos = {
   turnRelations: createInputMemo<Map<string, number>>(),
   fileTurnKeys: createInputMemo<Map<string, Set<string>>>(),
 }
+const NO_FOCUS_EDGES: GraphEdge[] = []
 
 /**
  * 图区空态文案（33 §8.8）：观测不到 / 无记录 / 有对话但无文件操作，三者不可混用。
@@ -412,6 +414,29 @@ function TabBody(props: TabOwnerProps & { mode: PrivacyMode }): React.ReactEleme
     [turnScope, sessionId, stripSessions, details],
   )
   const nodes = React.useMemo(() => Array.from(data.graph.files.values()), [data.graph.files])
+  /* 结构边只依赖文件集合（graph.files 的身份）= 扫描版本；详情到达不重建。 */
+  const structureEdges = React.useMemo(() => buildStructureEdges(nodes), [nodes])
+  /*
+   * 工作区级共现边来自 host 扫描（data.graph.edges），这是 host 已经算好的唯一事实源。
+   * 旧实现忽略这份数据，改用已加载 session detail 在客户端重建 —— 于是**每到达一轮详情**
+   * 就重建/收口一次整张图的边，连文件夹图也重新渲染。现在 detail 只用于本轮下钻
+   * （sequence / 轮次计数），不再影响文件夹图。
+   */
+  const snapshotCoTurnEdges = React.useMemo<GraphEdge[]>(() => {
+    const list: GraphEdge[] = []
+    for (const edge of data.graph.edges.values()) {
+      list.push(
+        createEdge({
+          type: 'coTurn',
+          from: edge.from,
+          to: edge.to,
+          weight: edge.weight,
+          evidence: coTurnEvidence({ samples: edge.evidence, count: edge.weight }),
+        }),
+      )
+    }
+    return list
+  }, [data.graph.edges])
   const domain: TimeRange | null = React.useMemo(() => {
     if (nodes.length === 0) return null
     let start = Number.POSITIVE_INFINITY
@@ -487,34 +512,31 @@ function TabBody(props: TabOwnerProps & { mode: PrivacyMode }): React.ReactEleme
    *   这里仍然对「base + focus」合并结果跑一次 finalizeGraph（2.7ms 量级），**保证收口语义不回归**。
    */
   const baseEdges: GraphEdge[] = InputMemos.edges([
-    data.graph,
-    currentDetail,
-    activeEntry?.detail,
-    extraDetails,
+    data.graph.files,
+    structureEdges,
+    snapshotCoTurnEdges,
     reference,
   ], () => {
-    const files = Array.from(data.graph.files.values())
-    const list: GraphEdge[] = [...buildStructureEdges(files)]
-    for (const [id, detail] of details) {
-      list.push(...buildCoTurnEdges(detail.turns.map((turn) => turnFromDetail(turn, id))).edges)
-    }
+    const list: GraphEdge[] = [...structureEdges, ...snapshotCoTurnEdges]
     if (reference !== null) list.push(...reference.edges)
     return finalizeGraph(list).edges
   })
-  const edges: GraphEdge[] = React.useMemo(() => {
-    const files = Array.from(data.graph.files.values())
+  const focusEdges: GraphEdge[] = React.useMemo(() => {
     const extra: GraphEdge[] = []
     const focusPath = effective.kind === 'file' ? effective.path : undefined
-    if (focusPath !== undefined) extra.push(...buildCoSessionEdges(files, focusPath).edges)
+    if (focusPath !== undefined) extra.push(...buildCoSessionEdges(nodes, focusPath).edges)
     if (effective.kind === 'turn') {
       const detail = details.get(effective.sessionId)
       const turn = detail?.turns.find((item) => item.n === effective.turn)
       if (turn !== undefined) extra.push(...buildSequenceEdges(turnFromDetail(turn, effective.sessionId)).edges)
     }
-    // 无焦点且无引用：base 已经是 finalizeGraph 的产物，直接复用（不复制数组）。
-    if (extra.length === 0) return baseEdges
-    return finalizeGraph([...baseEdges, ...extra]).edges
-  }, [baseEdges, data.graph, details, effective])
+    return extra.length === 0 ? NO_FOCUS_EDGES : extra
+  }, [nodes, details, effective])
+  const edges: GraphEdge[] = React.useMemo(() => {
+    // 无焦点：base 已经是 finalizeGraph 的产物，直接复用（不复制数组）。
+    if (focusEdges.length === 0) return baseEdges
+    return finalizeGraph([...baseEdges, ...focusEdges]).edges
+  }, [baseEdges, focusEdges])
 
   /* ---------------- 首帧可用打点（只记录，不写盘） ---------------- */
   React.useEffect(() => {
@@ -723,11 +745,15 @@ function TabBody(props: TabOwnerProps & { mode: PrivacyMode }): React.ReactEleme
   }, [folderFiles])
   // 边端点邻接索引：edges 变一次重建一次；`folderEdges` 与 `turnRelations` 共用（单一事实源）。
   // R06 实测：index 构建 0.35ms（p50），换来 folderEdges 0.28ms → 0.00ms、turnRelations 30.4ms → 1.96ms。
-  const edgeIndex = React.useMemo(() => buildEdgeEndpointIndex(edges), [edges])
+  /*
+   * 索引/轮次关系统计只看 base（快照+结构+引用），不看 selection 追加的 focus 边：
+   * 否则点一次轮次就要重建 O(E) 索引并重算所有轮次的关系数（实测 1–2ms/click）。
+   */
+  const edgeIndex = React.useMemo(() => buildEdgeEndpointIndex(baseEdges), [baseEdges])
   const folderEdges = React.useMemo(() => {
     if (folderFileKeys.size === 0 || edgeIndex.size === 0) return []
-    return filterEdgesWithin(edges, edgeIndex, folderFileKeys)
-  }, [edges, edgeIndex, folderFileKeys])
+    return filterEdgesWithin(baseEdges, edgeIndex, folderFileKeys)
+  }, [baseEdges, edgeIndex, folderFileKeys])
   const mode2: 'folder' | 'turn' = turnTarget === null ? 'folder' : 'turn'
   const graphFiles = mode2 === 'turn' ? turnFiles : folderFiles
   // 轮次关系数：只统计本轮文件之间的边（同一份 edges；确定性）。

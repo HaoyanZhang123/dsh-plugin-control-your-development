@@ -25,13 +25,13 @@ import { FolderMap } from './FolderMap.ts'
 import type { MapEntry } from './folderLayout.ts'
 import { estimateTextWidth, GRAPH_LABEL_FONT_PX, GRAPH_STATUS_FONT_PX, placeLabels, type LabelCandidate, type OccupiedBox } from './labels.ts'
 import { aggregateEdgePairs, type EdgePair } from './pairs.ts'
+import { edgeCapFor } from './edgeLayers.ts'
 import { graphRadius, layoutFileGraph, type GraphLayout, type GraphLayoutNode, type GraphSourceFile } from './graphLayout.ts'
-import { FAMILY_COLOR, FAMILY_MESSAGE_KEY, enterStyleOf, GRAPH_CLASS, GRAPH_DATA, GRAPH_EDGE_LIMITS, GRAPH_LABEL_LIMITS, RELATION_MESSAGE_KEY, STATUS_COLOR } from './theme.ts'
+import { FAMILY_COLOR, FAMILY_MESSAGE_KEY, GRAPH_CLASS, GRAPH_DATA, GRAPH_EDGE_LIMITS, GRAPH_LABEL_LIMITS, RELATION_MESSAGE_KEY, STATUS_COLOR } from './theme.ts'
 import { ZoomGroup } from './zoomGroup.ts'
-import { DEFAULT_LAYOUT_DURATION_MS, projectGraphFrame, useNodeFramesState } from './useSceneClock.ts'
-import { enterOrigin, nodeFramesOfGraph } from './sceneClock.ts'
 
 import { graphSkeleton } from './skeleton.ts'
+import { useSceneReveal } from './useSceneReveal.ts'
 
 const h = React.createElement
 
@@ -141,7 +141,7 @@ function statusParts(status: FileTurnStatus | undefined, t: Translator): Array<{
 }
 
 /** 文件关系图：folder（当前目录）/ turn（轮次）两种表面。 */
-export function FileGraph(props: FileGraphProps): React.ReactElement {
+function FileGraphImpl(props: FileGraphProps): React.ReactElement {
   if (props.mode === 'folder') {
     return h(FolderMap, {
       entries: props.entries ?? [],
@@ -180,6 +180,7 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
   const locale: Locale = props.locale ?? DEFAULT_LOCALE
   const t: Translator = React.useMemo(() => createTranslator(locale), [locale])
   const stageRef = React.useRef<HTMLDivElement | null>(null)
+  const sceneRef = React.useRef<SVGGElement | null>(null)
   const [size, setSize] = React.useState<{ width: number; height: number }>({ width: 0, height: 0 })
   const [hoverPath, setHoverPath] = React.useState<string | null>(null)
   const [hoverPairKey, setHoverPairKey] = React.useState<string | null>(null)
@@ -190,9 +191,6 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
   const previousViewKey = React.useRef<string | null>(null)
   const viewChanged = previousViewKey.current !== null && previousViewKey.current !== viewKey
   if (previousViewKey.current === null || viewChanged) previousViewKey.current = viewKey
-
-  /** 布局过渡时长（读 CSS 令牌 `--tl-dur-layout`；与 folder 图同一个事实源）。 */
-  const layoutDurationRef = React.useRef<number>(DEFAULT_LAYOUT_DURATION_MS)
 
   /*
    * 量画布尺寸。**必须 `useLayoutEffect`**：与 `FolderMap` 同一根因同一修法。
@@ -210,10 +208,6 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
       setSize((previous) => (previous.width === next.width && previous.height === next.height ? previous : next))
     }
     measure()
-    /* 读一次布局过渡时长（CSS 令牌是唯一事实源，这里不写死毫秒数）。 */
-    const raw = getComputedStyle(element).getPropertyValue('--tl-dur-layout').trim()
-    const parsed = raw.endsWith('ms') ? Number.parseFloat(raw) : raw.endsWith('s') ? Number.parseFloat(raw) * 1000 : NaN
-    if (Number.isFinite(parsed)) layoutDurationRef.current = parsed
     if (typeof ResizeObserver === 'undefined') return undefined
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -233,40 +227,13 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
     () => layoutFileGraph(props.files.map(toSource), { width, height, mode: 'turn' }),
     [props.files, width, height],
   )
+  useSceneReveal(sceneRef, 'turn:' + String(props.turn?.turn.n ?? ''), { reducedMotion })
 
-  /**
-   * **唯一几何时钟**（P3 修复）：轮次图以前**完全没有接**插值内核 ——
-   * 边用新坐标直接渲染（先出现且定住），节点只有 CSS 入场动画（再从旧位置淡入），
-   * 观感就是「关系线先出现并且固定，然后节点才连上去」。
-   *
-   * 现在与 folder 图共用同一个内核（`sceneClock.interpolateNodeFrames`）与同一条
-   * rAF 时间轴（`useSceneClock.useNodeFrames`），所以切轮次时节点/边/标签
-   * 从**同一帧**坐标一起连续形变 —— 就是用户要的「点击卡片加载关系」那个动画。
+  /*
+   * 布局是点击时的纯函数结果；不再用 rAF 逐帧 bump 重渲染整张 SVG。
+   * 切轮次的“新内容”观感由 CSS 整体动画承担（只动合成属性、不经过 React）。
    */
-  /**
-   * **视图身份 = 轮次号**（`restartOn`）。
-   *
-   * 这是「切轮次也要像首次加载那样从中心生长」的关键：轮次图的文件集几乎不变
-   * （只有 ops 变），若不做重启，几乎每个 key 都命中旧快照 → 全部走"旧位置→新位置"
-   * 的滑动 → 用户看到的正是「提前预订好的转场进入」。
-   *
-   * 声明视图身份后，轮次一变就丢弃旧快照，所有节点从画布中心生长到目标位置，
-   * 与 folder 图切目录的观感一致。
-   */
-  const sceneState = useNodeFramesState<GraphLayout>(
-    layout,
-    nodeFramesOfGraph,
-    projectGraphFrame,
-    enterOrigin,
-    {
-      durationMs: layoutDurationRef.current,
-      reducedMotion,
-      restartOn: 'turn:' + String(props.turn?.turn.n ?? ''),
-    },
-  )
-  const renderedLayout: GraphLayout = sceneState.frame
-  /** 几何正在生长时不播逐元素入场动画（否则两套动画打架）。 */
-  const sceneGrowing = sceneState.growing
+  const renderedLayout: GraphLayout = layout
   const nodeByKey = React.useMemo(() => {
     const map = new Map<string, GraphLayoutNode>()
     /* 用**当前帧**（renderedLayout）建立索引：边端点/标签坐标都从这里取。 */
@@ -361,7 +328,12 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
       nodeFiltered.push(edge)
     }
     const pairs = aggregateEdgePairs(nodeFiltered)
-    const limited = pairs.slice(0, GRAPH_EDGE_LIMITS.turn)
+    /*
+     * 03 §4.2.2：总绘制边数 ≤ 1.6 × 节点数。这里以前只用了绝对上限 160，
+     * 14 个节点会画出 64 条线 —— 既是视觉噪声，也让每次点击重建过多 SVG 节点。
+     */
+    const cap = Math.min(GRAPH_EDGE_LIMITS.turn, edgeCapFor(layout.nodes.length))
+    const limited = pairs.slice(0, cap)
     const result = limited.map((pair) => ({ pair, fromPath: pair.from, toPath: pair.to }))
     return { list: result, total: pairs.length }
   }, [props.edges, turnNodeByKey])
@@ -447,12 +419,6 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
         'data-selected': isSelected ? 'true' : 'false',
         role: 'button',
         tabIndex: isSelected || (selectedKey === null && node.index === 0) ? 0 : -1,
-        /* 入场错峰（P2 修复）：与 folder 图共用 `enterStyleOf` 这一条生成规则。
-         *
-         * 之前这里**完全没有**写 `--tl-enter-i` → 节点 0ms 起、边 60ms 起，
-         * 而 folder 图是节点按序号错峰、边 60ms 起。两种模式的时序不一致，
-         * 在 turn 视图里就表现为「先出现线，然后节点才加载进去」。 */
-        style: enterStyleOf(node.index),
         'aria-label':
           node.name + ' · ' + t('inspector.ops') + ' ' + node.ops + (parts.length === 0 ? '' : ' · ' + parts.map((part) => part.text).join(' ')),
         onPointerEnter: () => {
@@ -501,9 +467,22 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
     const key = caseKey(node.path)
     const status = statusByKey.get(key)
     const parts = statusParts(status, t)
+    const labelWidth = label.width ?? estimateTextWidth(label.text, GRAPH_LABEL_FONT_PX)
+    const labelHeight = GRAPH_LABEL_FONT_PX + (parts.length > 0 ? GRAPH_STATUS_FONT_PX + 2 : 0) + 4
     const textX = label.anchor === 'end' ? label.x + (label.width ?? 0) : label.anchor === 'middle' ? label.x + (label.width ?? 0) / 2 : label.x
     const anchor = label.anchor ?? 'start'
     const elements: React.ReactElement[] = [
+      h('rect', {
+        key: 'lb:' + node.path,
+        className: 'tl-fnode-label-bg',
+        x: label.x - 3,
+        y: label.y - 2,
+        width: labelWidth + 6,
+        height: labelHeight,
+        rx: 4,
+        ry: 4,
+        'aria-hidden': true,
+      }),
       h(
         'text',
         {
@@ -537,8 +516,9 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
   })
 
   /* 轮次图证据也走统一的模型上报（不再自己画一份浮层；D-35 单一执行路径）。 */
-  const turnEvidenceModel: import('./evidence.ts').EvidenceModel | null =
-    activePair === null
+  const turnEvidenceModel = React.useMemo<import('./evidence.ts').EvidenceModel | null>(
+    () =>
+      activePair === null
       ? null
       : {
           kind: 'edge',
@@ -553,7 +533,9 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
             texts: group.texts,
           })),
           emptyText: t('state.unknown'),
-        }
+        },
+    [activePair, activePairGroups, t],
+  )
   React.useEffect(() => {
     props.onEvidence?.(turnEvidenceModel)
   }, [turnEvidenceModel, props.onEvidence])
@@ -570,46 +552,55 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
       'data-node-count': layout.shown,
       'data-file-count': layout.total,
       'data-zoom': String(camera.scale),
-      'data-reduced-motion': props.reducedMotion === true ? 'true' : 'false',
+      'data-reduced-motion': reducedMotion ? 'true' : 'false',
       'data-animate': viewChanged ? 'true' : 'false',
-      /**
-       * 场景运动状态（P3）：`grow` = 几何正在从中心生长。
-       *
-       * CSS 据此抑制 `.tl-fnode` 的逐元素入场动画（含 translateY 与错峰延迟），
-       * 避免"节点一边从中心移动、一边还在淡入"的双重动画打架。
-       * 首次挂载不走这里（时钟直接到终点、不生长），CSS 入场动画照常播放。
-       */
-      'data-scene-motion': sceneGrowing ? 'grow' : 'idle',
+      'data-scene-motion': 'idle',
       'data-testid': props.testId,
     },
     h(
       'div',
       { className: 'tl-graph-head' },
-      h('div', { className: 'tl-graph-title' }, t('graph.title'), h('span', { className: 'tl-graph-subtitle' }, subtitle)),
-      // 轮次图的节点上限（200）截断时同样显式「显示 N/M」，不静默。
-      layout.truncated
-        ? h('span', { className: 'tl-graph-note', [GRAPH_DATA.truncated]: 'true' }, t('graph.showingOf', { shown: layout.shown, total: layout.total }))
-        : null,
       h(
         'div',
-        { className: 'tl-graph-legend', 'aria-label': t('legend.title'), role: 'group' },
-        ...(['text', 'code', 'data', 'media', 'other'] as const).map((family) =>
-          h(
-            'span',
-            { key: family, className: 'tl-graph-legend-item', 'data-family': family },
-            h('span', { className: 'tl-graph-legend-dot', style: { background: FAMILY_COLOR[family] }, 'aria-hidden': true }),
-            h('span', null, t(FAMILY_MESSAGE_KEY[family])),
+        { className: 'tl-graph-titleblock' },
+        h(
+          'div',
+          { className: 'tl-graph-title' },
+          h('span', { className: 'tl-graph-kicker' }, t('graph.title')),
+          h('span', { className: 'tl-graph-subtitle' }, subtitle),
+        ),
+        layout.truncated
+          ? h(
+              'div',
+              { className: 'tl-graph-meta' },
+              h('span', { className: 'tl-graph-note', [GRAPH_DATA.truncated]: 'true' }, t('graph.showingOf', { shown: layout.shown, total: layout.total })),
+            )
+          : null,
+      ),
+      h(
+        'div',
+        { className: 'tl-graph-tools' },
+        h(
+          'div',
+          { className: 'tl-graph-legend', 'aria-label': t('legend.title'), role: 'group' },
+          ...(['text', 'code', 'data', 'media', 'other'] as const).map((family) =>
+            h(
+              'span',
+              { key: family, className: 'tl-graph-legend-item', 'data-family': family },
+              h('span', { className: 'tl-graph-legend-dot', style: { background: FAMILY_COLOR[family] }, 'aria-hidden': true }),
+              h('span', null, t(FAMILY_MESSAGE_KEY[family])),
+            ),
           ),
         ),
+        h(ZoomGroup, {
+          camera,
+          onZoomOut: zoomOut,
+          onFit: fitCamera,
+          onZoomIn: zoomIn,
+          onReset: resetLayout,
+          locale: props.locale,
+        }),
       ),
-      h(ZoomGroup, {
-        camera,
-        onZoomOut: zoomOut,
-        onFit: fitCamera,
-        onZoomIn: zoomIn,
-        onReset: resetLayout,
-        locale: props.locale,
-      }),
     ),
     // 摘要条**始终占位**（避免 hover 时一行/两行切换导致画面上下跳）。
     h(
@@ -685,75 +676,85 @@ function TurnMap(props: TurnMapProps): React.ReactElement {
               h('rect', { x: 0, y: 0, width: 1, height: 1, fill: 'transparent', 'data-graph-background': 'true' }),
               h(
                 'g',
-                { className: 'tl-graph-zoom-layer', 'data-zoom-layer': 'true', transform: cameraTransform(camera) },
-                ...visibleEdges.list.flatMap(({ pair, fromPath, toPath }) => {
-                  /**
-                   * **端点从当前帧现算**（P3 修复的核心，别改回读 `turnNodeByKey`）。
-                   *
-                   * `turnNodeByKey` 是**终点帧**的静态坐标；用它画边就会出现
-                   * 「关系线先出现并且固定，然后节点才连上去」。
-                   * 这里取 `nodeByKey`（= `renderedLayout`，当前可见帧），
-                   * 于是线和节点永远在同一帧上，端点偏差恒为 0。
-                   */
-                  const from = nodeByKey.get(caseKey(fromPath))
-                  const to = nodeByKey.get(caseKey(toPath))
-                  if (from === undefined || to === undefined) return []
-                  const touchingFocus = focusKey !== null && (caseKey(pair.from) === focusKey || caseKey(pair.to) === focusKey)
-                  const opacity =
-                    focusKey === null ? (pair.typeList.includes('structure') ? 0.28 : 0.42) : touchingFocus ? 0.85 : 0.08
-                  const badge = pair.typeList.length > 1
-                  const elements: React.ReactElement[] = [
-                    h('line', {
-                      key: 'e:' + pair.key,
-                      className: 'tl-graph-edge',
-                      [GRAPH_DATA.edge]: pair.key,
-                      [GRAPH_DATA.edgePair]: pair.key,
-                      [GRAPH_DATA.edgeTypes]: pair.typeList.join('|'),
-                      'data-layer': pair.typeList[pair.typeList.length - 1],
-                      'data-edge-from': pair.from,
-                      'data-edge-to': pair.to,
-                      'data-edge-count': pair.count,
-                      x1: from.x,
-                      y1: from.y,
-                      x2: to.x,
-                      y2: to.y,
-                      strokeWidth: pair.typeList.includes('structure') ? 1 : 1.2,
-                      strokeDasharray: pair.typeList.includes('coTurn') || pair.typeList.includes('coSession') ? '3 4' : undefined,
-                      opacity,
-                      onPointerEnter: () => setHoverPairKey(pair.key),
-                      onPointerLeave: () => setHoverPairKey(null),
-                      onClick: (event: React.MouseEvent) => {
-                        event.stopPropagation()
-                        setPinnedPairKey((value) => (value === pair.key ? null : pair.key))
-                      },
-                    }),
-                  ]
-                  if (badge) {
-                    elements.push(
-                      h(
-                        'text',
-                        {
-                          key: 'eb:' + pair.key,
-                          className: 'tl-edge-badge',
-                          x: (from.x + to.x) / 2,
-                          y: (from.y + to.y) / 2 - 3,
-                          textAnchor: 'middle',
-                          'data-edge-badge': pair.key,
+                {
+                  ref: sceneRef,
+                  className: 'tl-scene-frame',
+                  'data-scene-frame': 'true',
+                },
+                h(
+                  'g',
+                  {
+                    className: 'tl-graph-zoom-layer',
+                    'data-zoom-layer': 'true',
+                    transform: cameraTransform(camera),
+                  },
+                  ...visibleEdges.list.flatMap(({ pair, fromPath, toPath }) => {
+                    const from = nodeByKey.get(caseKey(fromPath))
+                    const to = nodeByKey.get(caseKey(toPath))
+                    if (from === undefined || to === undefined) return []
+                    const touchingFocus = focusKey !== null && (caseKey(pair.from) === focusKey || caseKey(pair.to) === focusKey)
+                    const opacity =
+                      focusKey === null ? (pair.typeList.includes('structure') ? 0.28 : 0.42) : touchingFocus ? 0.85 : 0.08
+                    const badge = pair.typeList.length > 1
+                    const elements: React.ReactElement[] = [
+                      h('line', {
+                        key: 'e:' + pair.key,
+                        className: 'tl-graph-edge',
+                        [GRAPH_DATA.edge]: pair.key,
+                        [GRAPH_DATA.edgePair]: pair.key,
+                        [GRAPH_DATA.edgeTypes]: pair.typeList.join('|'),
+                        'data-layer': pair.typeList[pair.typeList.length - 1],
+                        'data-edge-from': pair.from,
+                        'data-edge-to': pair.to,
+                        'data-edge-count': pair.count,
+                        x1: from.x,
+                        y1: from.y,
+                        x2: to.x,
+                        y2: to.y,
+                        strokeWidth: pair.typeList.includes('structure') ? 1 : 1.2,
+                        strokeDasharray: pair.typeList.includes('coTurn') || pair.typeList.includes('coSession') ? '3 4' : undefined,
+                        opacity,
+                        onPointerEnter: () => setHoverPairKey(pair.key),
+                        onPointerLeave: () => setHoverPairKey(null),
+                        onClick: (event: React.MouseEvent) => {
+                          event.stopPropagation()
+                          setPinnedPairKey((value) => (value === pair.key ? null : pair.key))
                         },
-                        h('title', null, pair.typeList.map((type) => t(RELATION_MESSAGE_KEY[type])).join(' · ')),
-                        '+' + String(pair.typeList.length - 1),
-                      ),
-                    )
-                  }
-                  return elements
-                }),
-                ...nodeElements,
-                ...labelElements,
+                      }),
+                    ]
+                    if (badge) {
+                      elements.push(
+                        h(
+                          'text',
+                          {
+                            key: 'eb:' + pair.key,
+                            className: 'tl-edge-badge',
+                            x: (from.x + to.x) / 2,
+                            y: (from.y + to.y) / 2 - 3,
+                            textAnchor: 'middle',
+                            'data-edge-badge': pair.key,
+                          },
+                          h('title', null, pair.typeList.map((type) => t(RELATION_MESSAGE_KEY[type])).join(' · ')),
+                          '+' + String(pair.typeList.length - 1),
+                        ),
+                      )
+                    }
+                    return elements
+                  }),
+                  ...nodeElements,
+                  ...labelElements,
+                ),
               ),
             ),
     ),
   )
 }
+
+/**
+ * 两层都只由不可变输入驱动；父级因详情/时间等无关状态重渲染时，
+ * 浅比较一致的 props 直接跳过整棵 SVG 的 reconciliation。
+ */
+export const FileGraph = React.memo(FileGraphImpl)
 
 /** 证据用：文件节点半径（与轮次图同口径；perf/测试可直接引用）。 */
 export { graphRadius }
